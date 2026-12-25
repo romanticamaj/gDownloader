@@ -42,7 +42,7 @@ workspace and real test commands exist.
 ## Commands available now
 
 ```sh
-node --test experiments/browser-hls/downloader.test.cjs
+node --test experiments/*/*.test.cjs
 python3 scripts/check_repository.py
 git diff --check
 ```

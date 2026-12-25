@@ -40,7 +40,10 @@ evidence; initially T0 is ready and all product tasks are pending.
 - [ ] Per-video upper-right action with frame/SPA lifecycle and accessible fallback.
 - [ ] Video-specific title suggestions, editable safe names and collision reservations.
 - [ ] Persistent multi-job queue with global/per-job resource budgets and fairness.
-- [ ] Side panel: discovered resources, active jobs and completed exports.
+- [ ] Automatic page-level list of detected videos with capability states.
+- [ ] Media details and labelled size/space estimates before enqueueing.
+- [ ] Side panel and downloads page: discovered resources, queue and history.
+- [ ] Guided source reacquisition for waiting jobs.
 - [ ] Ordinary HTTP(S) native Downloads and managed chosen-folder transports.
 - [ ] Clear, completed, muxed MPEG-TS HLS VOD adapter.
 - [ ] Nonstandard playlist-name detection with bounded user-authorized probing.
@@ -63,10 +66,22 @@ advertised; MediaSource-backed HLS is not proof of generic Blob transfer.
 
 ## v0.2 — broaden media support
 
-- [ ] HLS fMP4 and initialization segments.
-- [ ] Separate video/audio tracks and optional subtitles.
-- [ ] A documented subset of DASH.
-- [ ] Extend HTTP resume coverage and queue controls beyond the first verified subset.
+In this order, chosen on 2026-12-25 to widen the set of ordinary sites that work.
+Items 1–3 have **prototype-tested** reference code in `experiments/media-fetch`
+(see [online samples](testing/online-samples.md)); none is in the extension.
+
+1. [ ] Direct HTTP(S) files with validated Range resume, as the most common case.
+2. [ ] HLS fMP4 with an initialization section and a separate audio rendition.
+3. [ ] A documented DASH subset: static, single period, SegmentTemplate by number or timeline.
+4. [ ] HLS and DASH byte-range addressing (EXT-X-BYTERANGE, SegmentBase/sidx). Two
+   public samples needed it, so it is the next layout gap.
+5. [ ] Live capture as a separate capability: record a live HLS/DASH window while it
+   plays, and tab/stream recording through browser capture APIs with explicit user
+   consent. This is recording, not retrieval of an original file, and is labelled so.
+6. [ ] Optional subtitles; queue controls beyond the first verified subset.
+
+Not planned: DRM decryption, and site-specific extraction for platforms whose
+stream addresses come from private, protected APIs.
 
 Each entry needs fixtures, assembly semantics and failure coverage before it is
 advertised. These entries are candidates, not all prerequisites of one release.

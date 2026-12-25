@@ -131,7 +131,7 @@ T0 creates these scripts; they do **not exist today**:
 | pnpm test:integration | Real local HTTP/disk and browser-backed storage tests as appropriate |
 | pnpm build | Production MV3 extension |
 | pnpm test:extension | Build then installed-extension Playwright suite |
-| pnpm test | Unit + integration + existing seven reference tests |
+| pnpm test | Unit + integration + existing reference tests |
 | pnpm test:stress | Explicit opt-in generated >2 GB and memory suite |
 
 Use `pnpm exec vitest run <test-path>` for focused RED/GREEN; browser specs use
@@ -220,6 +220,9 @@ and `resolve(ref: SourceRef): Promise<ResolveResult>` through an injected regist
   replacement, and fallback when access/fullscreen disallows an overlay.
 - [ ] Run capture unit/browser tests; implement bounded observations, positioning
   and lifecycle cleanup; do not auto-fetch full media when detecting elements.
+- [ ] RED: E20 asserts the page-level candidate list: a declared `<source>` beside a
+  Blob `src`, content-based manifest recognition for any filename, an advertisement
+  source excluded, and no playback or full-media fetch needed to list a video.
 - [ ] GREEN: run capture suite, verify frame permissions and zero stale jobs after
   navigation. Record whether closed-shadow and related-frame cases actually pass.
 
@@ -308,6 +311,9 @@ assembly strategy. Assembly adapter returns a staged artifact reference/size.
 - [ ] RED: E04/12 assert .txt/text-plain HLS detection, ordered TS bytes, explicit
   rejection of unsupported encrypted/separate-track/fMP4/discontinuous/live layouts,
   init/layout checks and truncated resource recovery.
+- [ ] RED: E21/E24 assert media details with provenance or unknown, a size range
+  from samples spread across the playlist within a probe budget, assembly of 300+
+  parts under a 256 open-file limit and a summarized timestamp-correction report.
 - [ ] Implement parsing without network side effects and bounded transfer/assembly
   using the measured mux path. Do not blindly copy prototype URL fingerprinting.
 - [ ] GREEN: generated H.264/AAC output has expected tracks, duration and sampled
@@ -324,6 +330,9 @@ through an optional RefreshProvider; job service attaches only a proven match.
 - [ ] RED: E13–15 assert dispatch-time resolution, known deadline safety margin,
   unknown expiry, sleep/skew, provider missing/failing, non-expiry 403, changed
   rendition and late old responses. New signature alone never authorizes append.
+- [ ] RED: E23 asserts layout identity independent of the signature's position
+  (query, host, directory directly above segments), a bounded content probe before
+  reuse, and rejection of equal-layout different bytes without touching committed work.
 - [ ] Implement source lease policy and a synthetic provider; generic sources
   without renewal use fresh authorized observations/user recovery, not fabricated URLs.
 - [ ] GREEN: refreshed unchanged HLS reuses committed resources; wrong content
@@ -355,6 +364,9 @@ features, locales, packages/ui/src/ and `tests/extension/security.spec.ts`.
 - [ ] RED: E02/03/19 and UI tests assert forged page commands, navigation, arbitrary
   targets and revoked access cannot fetch/write; keyboard flows and visible
   queued/resolving/download/assembly/export/failure/completed states are truthful.
+- [ ] RED: E20–E23 UI tests assert the page list and badge, media details and
+  estimates shown as known/unknown/estimated, the downloads page across restart with
+  history actions, and the guided reopen-source flow for a waiting job.
 - [ ] Implement explicit per-site/global optional host access, then register/remove
   content scripts for granted sites. Already-open pages need deliberate injection.
   Media CDN hosts require separate approval where necessary; no install-time silent
@@ -391,7 +403,7 @@ installation instructions and honest support/evidence matrix, not a store releas
 - [ ] RED: reproduce E10/17/18 failure paths in the composed extension: close panel,
   suspend/restart coordinator, lose offscreen context, restart browser, quota/full
   target and crash during export. Assert retained work and no unverified completion.
-- [ ] Fix through TDD in the owning modules; run all E01–19 applicable cases.
+- [ ] Fix through TDD in the owning modules; run all E01–24 applicable cases.
   Document unsupported cases explicitly; do not convert failed required gates into skips.
 - [ ] Run typecheck/lint/test/build/extension checks and current docs/reference
   checks. Run opt-in large-file suite and native folder/panel procedures.

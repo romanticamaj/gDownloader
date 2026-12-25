@@ -44,12 +44,13 @@ the public repository unless the project genuinely needs them.
 ## Verification available today
 
 ```sh
-node --test experiments/browser-hls/downloader.test.cjs
+node --test experiments/*/*.test.cjs
 python3 scripts/check_repository.py
 git diff --check
 ```
 
-Python merge helper requires local FFmpeg/FFprobe and completed prototype parts.
+Python merge helper requires local FFmpeg/FFprobe and completed prototype parts;
+its test reports skipped when those tools are missing.
 There is no root `pnpm test` or extension build yet. `.github/workflows/ci.yml`
 checks the reference tests on Linux/macOS and Node.js 22/24, plus repository docs.
 

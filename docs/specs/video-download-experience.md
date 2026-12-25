@@ -1,6 +1,7 @@
 # Video download experience
 
-Status: proposed requirements, 2026-11-17. No extension runtime implements these
+Status: proposed requirements, 2026-11-17; revised 2026-12-25 after
+[case 002](../case-studies/002-token-path-hls.md). No extension runtime implements these
 contracts yet. The [gap review](../research/2026-11-17-video-capture-gap-review.md)
 separates existing evidence from proposals. Requirement IDs link to the
 [acceptance matrix](../testing/video-download-acceptance.md).
@@ -26,6 +27,7 @@ access to protected browser pages, DRM decryption or every site's private APIs.
 | VID-02 | Show a keyboard-accessible upper-right action for a visible video on hover/focus; keep an accessible side-panel alternative. Reposition without covering native controls. Handle scrolling, resizing, SPA navigation and element reuse without duplicate actions. |
 | VID-03 | Classify ordinary HTTP(S), real Blob/File, MediaSource and srcObject separately. A click resolves a capability or explains why resolution failed. Network extension/MIME alone is insufficient. |
 | VID-04 | Correlate candidates to the selected video, retaining evidence and confidence. A frame with several playlists is ambiguous until disambiguated; show a quality/source chooser instead of silently selecting another video or an advertisement. |
+| VID-06 | Without waiting for hover or playback, list the current page's detected videos in the toolbar badge and the side panel, each with its capability state: ready, needs playback, ambiguous, or unsupported with the reason. Automatic detection runs only on sites with granted access and uses bounded observations: element `src`, child `<source>` declarations, permitted frames and observed responses. A declared `<source>`/`src` URL is candidate evidence bound to that element (a MediaSource Blob `src` can sit beside a `<source>` naming the real manifest); it is still subject to epoch and advertisement checks. Recognize manifests by content (`#EXTM3U`, container signatures) and Content-Type, never by a filename list such as `playlist`, `master` or `index`. |
 | VID-05 | One user action creates at most one job for the selected video, rendition and destination. Repeated clicks reveal the existing job; explicit duplication remains possible. |
 
 `VideoDescriptor` carries document/element identity, source epoch, observed source
@@ -61,6 +63,27 @@ completed MPEG-TS HLS. fMP4 HLS, alternate tracks and DASH are subsequent adapte
 Discovery can be broad before all of these are downloadable, provided the result
 states are honest. Absence of an `encrypted` event is not proof of clear content.
 
+## Media details and estimates
+
+**INFO-01:** Before enqueueing, show what is known about each candidate: protocol
+and container, codecs, resolution, frame rate, duration, bitrate and track layout.
+Keep the provenance of every field: manifest attribute, element metadata
+(`videoWidth`, `videoHeight`, `duration`), response header or bounded probe. A media
+playlist reached without a master carries no RESOLUTION, FRAME-RATE or CODECS, so
+those fields need element metadata or a bounded probe of one segment/init section.
+Show a field as unknown when no evidence exists; never guess it from a URL or title.
+
+**INFO-02:** Estimate size without downloading the movie. Use Content-Length for an
+HTTP file. For HLS use declared bitrate × duration, or segment sizes sampled from
+the beginning, middle and end within a fixed probe budget (request count and bytes).
+Sampling only the start is biased: in case 002 the first two minutes predicted
+1.2 GB for a 1.59 GB transfer. Label the value as an estimate with a range and
+replace it with measured totals as the transfer proceeds. Estimate the free space
+needed for staging plus the final output and warn before start when the destination
+or quota is known to be insufficient. Show remaining time only from throughput
+measured during the transfer; before that it is unknown or an explicitly labelled
+range. Probes obey the same site access, cancellation and request budgets as jobs.
+
 ## Names
 
 **NAME-01:** Resolve a video-specific name before enqueueing. Prefer metadata
@@ -95,6 +118,16 @@ accounting because their internal requests are outside our scheduler's control.
 Bound buffered bytes, not just request count; large segments must stream or fail
 with an explicit size limit. Keep one writer per job, fenced by source epoch.
 
+**QUEUE-03:** Provide a downloads page (an extension page, also reachable from the
+side panel) that lists queued, active, waiting, failed and completed jobs and
+survives panel closure and browser restart. Each entry shows the frozen title,
+source page, media details, size and progress, typed state, destination and receipt.
+Actions: pause/resume, cancel, retry, reorder queued jobs, reopen the source page,
+reveal the saved file where the backend supports it, and remove a history entry.
+Removing history is separate from deleting the saved file or staged data. Completed
+entries derive from export receipts; when the backend can tell that the file was
+later moved or deleted, show that state instead of a download failure.
+
 UI shows queued, resolving, downloading, assembling, exporting and completed.
 Paused, interrupted and waiting states carry typed reasons: source/identity,
 permission, target unavailable, quota or network. Show bytes and/or segments with
@@ -108,6 +141,15 @@ persist offset and a trustworthy validator, request Range/If-Range and verify
 bytes; restart or request a decision. A 416 response alone is not completion.
 Without reliable validators/range semantics, expose restart instead of unsafe append.
 For HLS, resume only missing verified resources from the selected representation.
+
+**RESUME-02:** Guide the user to a fresh source instead of failing. A job waiting
+for its source keeps the source page URL, video identity evidence and committed
+work; it never stores passwords or copies cookies out of the browser session. The
+downloads page states the typed reason and offers to reopen the source page. Sign-in
+or playback happens in that page, by the user. When a candidate for the same video
+is observed there, attach it only after IDENTITY-01 passes, then continue with the
+missing resources. If identity cannot be proved, keep the committed bytes and offer
+an explicit restart as a new job.
 
 **LEASE-01:** Model `SourceLease` with observed time, optional expiry and its
 authority/confidence, access context, source epoch and refresh provider capability.
@@ -132,6 +174,10 @@ obtained. Slower servers cannot be forced to finish before a deadline.
 **IDENTITY-01:** Before attaching a refreshed source, validate media and rendition
 identity, tracks/codecs/init data and resource layout (sequence, ranges, duration
 and available validators/hashes). URL query removal is not an identity proof.
+Layout identity must not depend on where a signature lives: query, host, or any
+path directory, including the one directly above the segments. An equal layout is
+not proof of equal media; before reuse, compare at least one freshly fetched
+resource with committed bytes or a stronger validator.
 Reject changed/ambiguous content without modifying committed bytes; fence late
 responses from old source epochs. Document the evidence required by each adapter.
 
@@ -165,6 +211,15 @@ receipts; never mistake an existing partial file for a completed export.
 close plus size verification. Do not promise crash-proof filesystem durability
 beyond the APIs. On export failure retain staged data and offer retry without
 downloading media again. Clean up only through documented retention/user actions.
+
+## Assembly
+
+**ASM-01:** Assembly reads staged resources sequentially as one stream. Open file
+handles and memory must not grow with the number of staged parts; a four-hour video
+in case 002 produced 299 parts, above a common 256 open-file limit. Verify output
+duration against the playlist and compare audio/video stream durations. Summarize
+muxer timestamp corrections as a count and largest offset in job diagnostics, and
+warn the user only above a tested threshold rather than showing raw muxer logs.
 
 ## Trust boundaries
 

@@ -1,6 +1,6 @@
 # Implementation handoff and evidence ledger
 
-Updated: 2026-11-18. Status: planning ready; product implementation not started.
+Updated: 2026-12-25. Status: planning ready; product implementation not started.
 
 Tracking issue: [#1 — implement M0–M4](https://github.com/romanticamaj/gDownloader/issues/1).
 
@@ -60,13 +60,25 @@ never hide pending native/large-file tests behind a green aggregate status.
 ## Verification available before T0
 
 ```sh
-node --test experiments/browser-hls/downloader.test.cjs
+node --test experiments/*/*.test.cjs
 python3 scripts/check_repository.py
 git diff --check
 ```
 
 Research baseline: 7/7 prototype tests and documentation checks passed in the
-preceding review. These do not establish installed-extension functionality.
+2026-11 review. On 2026-12-25 the prototype gained two fixes found in
+[case 002](../case-studies/002-token-path-hls.md): resume after a signature
+directory change with a content probe, and streamed merging of many parts.
+RED: 3 new tests failed (new folder created, missing rejection, `Too many open
+files`); GREEN: 10/10 pass on macOS, Node 22, FFmpeg present. The merge test skips
+without FFmpeg, so CI may not execute it. Requirements VID-06, INFO-01/02, QUEUE-03,
+RESUME-02 and ASM-01 with tests E20–E24 were added as **proposed**; none is
+implemented. The same day added
+`experiments/page-probe` (RED: 8 then 2 assertion failures; GREEN: 10/10) and a
+manual [site survey](../testing/site-survey.md) of eight public pages; then
+`experiments/media-fetch` for direct files, fMP4/separate-audio HLS and a DASH
+subset (RED: 16 failures; GREEN: 16/16) with [online samples](../testing/online-samples.md);
+total reference suite 36/36. These do not establish installed-extension functionality.
 
 ## Suggested next goal
 

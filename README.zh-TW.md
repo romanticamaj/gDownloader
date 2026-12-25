@@ -34,7 +34,7 @@
 ```sh
 git clone https://github.com/romanticamaj/gDownloader.git
 cd gDownloader
-node --test experiments/browser-hls/downloader.test.cjs
+node --test experiments/*/*.test.cjs
 python3 scripts/check_repository.py
 ```
 

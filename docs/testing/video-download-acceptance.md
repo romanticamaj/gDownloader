@@ -20,6 +20,8 @@ Keep generated large fixtures and outputs outside Git.
 
 ## Product matrix — all pending
 
+E20–E24 were added on 2026-12-25 from [case 002](../case-studies/002-token-path-hls.md).
+
 | Test | Requirement | Fixture / fault | Required observation |
 |---|---|---|---|
 | E01 | VID-01/02 | Initial video, late insertion, reused element, SPA navigation, scrolling/resizing | One action per current video, correct position, no stale source/job binding |
@@ -41,6 +43,11 @@ Keep generated large fixtures and outputs outside Git.
 | E17 | DEST-02, SAVE-01 | Both backends; deny final write, disk full, interrupt export then retry | Receipt only after backend completion; retry uses staged bytes |
 | E18 | QUEUE-02, SAVE-01 | Generated >2 GB media at increasing input lengths | Actual saved byte count/hash, tracks/duration/decode probes; measured memory does not grow with whole movie size |
 | E19 | SEC-01 | Forged page messages, navigated frame, arbitrary URL, redirect to unapproved target, hostile manifest/name | Sender/job/epoch/target policy enforced; no handle/cookie exposure or arbitrary proxy |
+| E20 | VID-06, VID-03 | Blob `src` beside a declared `<source>` manifest, manifests named `index`/`.txt`/misleading MIME, preroll advertisement source, page never played | Page list shows the right candidates and states without hover; detection by content; no full-media fetch; ad source not offered as the video |
+| E21 | INFO-01/02 | Master with and without attributes, media-only playlist, bitrate rising after the opening, HTTP file with and without Content-Length, low free space | Fields carry provenance or show unknown; estimate range contains the actual size; probe budget respected; space warning before start |
+| E22 | QUEUE-03 | Queued, active, waiting, failed and completed jobs; close panel, restart browser, remove history, move the saved file | Same entries and typed states after restart; history removal keeps files; moved file is not reported as a failed download |
+| E23 | RESUME-02, IDENTITY-01 | Signature in query, host, and the directory directly above segments; same layout with identical vs different bytes; guided reopen of the source page | Committed work reused only after content proof with bounded probe requests; different content leaves bytes untouched and offers restart |
+| E24 | ASM-01 | 300+ staged parts under a 256 open-file limit; source with small timestamp regressions | Assembly succeeds; duration matches; corrections summarized by count and largest offset |
 
 Large-file report must name measured memory scope (worker/renderer/WASM/browser),
 sampling method and baseline; “bounded request count” alone does not establish
@@ -49,8 +56,13 @@ source requests, committed resources, final output and cleanup after failure.
 
 ## Existing executed reference coverage
 
-`node --test experiments/browser-hls/downloader.test.cjs` currently has seven
-prototype tests. They partially inform E05/E12/E14/E15 but do not satisfy them:
+`node --test experiments/*/*.test.cjs` currently has 36 prototype
+tests: nine downloader cases, ten page-probe cases, sixteen media-fetch cases and
+one merge case. The merge case and two media-fetch end-to-end cases need local
+FFmpeg/FFprobe (the merge case also Python) and report themselves skipped without them. They
+partially inform E04/E05/E12/E14/E15/E20/E21/E23/E24 but do not satisfy them. The
+[site survey](site-survey.md) is a manual procedure with recorded observations, not
+an automated or required test:
 the prototype tests use explicit media IDs, manual fresh sources and a Node disk
 adapter. They do not exercise an installed extension or the new contracts.
 

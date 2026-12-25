@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Run reference regression tests
-        run: node --test experiments/browser-hls/downloader.test.cjs
+        run: node --test experiments/*/*.test.cjs
 
   documentation:
     name: Documentation and agent harness

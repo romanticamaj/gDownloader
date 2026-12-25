@@ -34,7 +34,8 @@ function directory(root) {
       return {
         async getFile() {
           const b = await fs.readFile(p);
-          return { size: b.length, text: async () => b.toString() };
+          return { size: b.length, text: async () => b.toString(),
+            slice: (start, end) => ({ arrayBuffer: async () => new Uint8Array(b.subarray(start, end)).buffer }) };
         },
         async createWritable() {
           const tmp = p + '.pending';
@@ -73,14 +74,14 @@ async function fixture(t, options = {}) {
         res.writeHead(503); res.end(); return;
       }
       // 188-byte MPEG-TS packets, with a distinguishable payload per segment.
-      const b = Buffer.alloc(188, i); b[0] = 0x47; res.end(b);
+      const b = Buffer.alloc(188, i + (stats.payloadShift || 0)); b[0] = 0x47; res.end(b);
     }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(async () => { await new Promise(r => server.close(r)); await fs.rm(root, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}`;
   return { root, stats, recover: () => { failed = undefined; },
-    args: { directory: directory(root), manifestUrl: base + '/signed-A/playlist.txt',
+    args: { directory: directory(root), manifestUrl: base + (options.flat ? '/signed-A/index.txt' : '/signed-A/playlist.txt'),
       mediaId: 'test-video', groupSize: 4, concurrency: 3, retryDelayMs: 1 } };
 }
 
@@ -95,7 +96,7 @@ test('parallel download writes ordered bytes and creates a complete concat list'
   assert.ok(f.stats.peak > 1 && f.stats.peak <= 3);
 });
 
-test('403 preserves completed parts; a refreshed signed URL resumes without redownloading them', async t => {
+test('403 preserves completed parts; a refreshed signed URL resumes after one identity probe', async t => {
   const f = await fixture(t, { failAt: 6 });
   await assert.rejects(run(f.args), /403/);
   const folder = (await fs.readdir(f.root))[0];
@@ -105,7 +106,8 @@ test('403 preserves completed parts; a refreshed signed URL resumes without redo
   f.recover(); f.stats.requests = [];
   const result = await run({ ...f.args, manifestUrl: f.args.manifestUrl.replace('signed-A', 'signed-B') });
   assert.equal(result.completedSegments, 8);
-  assert.deepEqual([...f.stats.requests].sort(), [4, 5, 6, 7]);
+  // One probe of segment 0 proves the refreshed source matches the committed part.
+  assert.deepEqual([...f.stats.requests].sort(), [0, 4, 5, 6, 7]);
 });
 
 test('a truncated completed part is downloaded again instead of being skipped', async t => {
@@ -138,4 +140,31 @@ test('cancel discards the current part and never produces a final concat list', 
   const folder = (await fs.readdir(f.root))[0];
   assert.equal((await fs.stat(path.join(f.root, folder, 'part-00001.ts'))).size, 0);
   await assert.rejects(fs.stat(path.join(f.root, folder, 'concat.txt')));
+});
+
+// Layout seen on a real source: the signed token is the directory that directly
+// contains both the media playlist and its segments.
+test('a refreshed token directly above the segments resumes after one identity probe', async t => {
+  const f = await fixture(t, { flat: true, failAt: 6 });
+  await assert.rejects(run(f.args), /403/);
+  f.recover(); f.stats.requests = [];
+  const result = await run({ ...f.args, manifestUrl: f.args.manifestUrl.replace('signed-A', 'signed-B') });
+  assert.equal(result.completedSegments, 8);
+  assert.deepEqual(await fs.readdir(f.root), [result.folder]);
+  // Segment 0 is fetched once to prove identity; 1-3 are never fetched again.
+  assert.deepEqual([...f.stats.requests].sort(), [0, 4, 5, 6, 7]);
+});
+
+test('a refreshed source with different bytes is rejected and committed parts stay untouched', async t => {
+  const f = await fixture(t, { flat: true, failAt: 6 });
+  await assert.rejects(run(f.args), /403/);
+  const folder = (await fs.readdir(f.root))[0];
+  const part = path.join(f.root, folder, 'part-00001.ts');
+  const before = await fs.readFile(part);
+  f.recover(); f.stats.payloadShift = 100; f.stats.requests = [];
+  await assert.rejects(run({ ...f.args, manifestUrl: f.args.manifestUrl.replace('signed-A', 'signed-B') }),
+    /different content/i);
+  assert.deepEqual(await fs.readFile(part), before);
+  assert.deepEqual(f.stats.requests, [0]);
+  assert.deepEqual(await fs.readdir(f.root), [folder]);
 });

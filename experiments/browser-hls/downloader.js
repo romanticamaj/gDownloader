@@ -5,6 +5,16 @@
   const lines = text => text.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const uris = text => lines(text).filter(s => !s.startsWith('#'));
   const check = signal => signal?.throwIfAborted();
+  const sha256 = async text => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(text))), b => b.toString(16).padStart(2, '0')).join('');
+  // Path below the playlist's own directory. A signed token may be any directory
+  // above it, including the one that directly contains the segments.
+  function layoutPath(target, base) {
+    const t = new URL(target, base), b = new URL(base);
+    const directory = b.pathname.slice(0, b.pathname.lastIndexOf('/') + 1);
+    return t.origin === b.origin && t.pathname.startsWith(directory)
+      ? t.pathname.slice(directory.length) : t.pathname.split('/').slice(-2).join('/');
+  }
 
   function getPageIdentity(page, videoId) {
     if (typeof videoId !== 'string' || !videoId.trim()) {
@@ -79,7 +89,7 @@
       }
     }
 
-    let url = manifestUrl;
+    let url = manifestUrl, variant = '';
     let text = await request(url, 'text');
     if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Not an HLS playlist');
     if (/#EXT-X-(MEDIA|SESSION-KEY):/.test(text)) throw new Error('Separate audio/subtitles or session keys need another tool');
@@ -94,6 +104,7 @@
       }
       variants.sort((a, b) => b.bandwidth - a.bandwidth);
       if (!variants.length) throw new Error('No variants');
+      variant = layoutPath(variants[0].uri, url);
       url = new URL(variants[0].uri, url).href;
       text = await request(url, 'text');
     }
@@ -104,14 +115,15 @@
     const segmentUrls = uris(text).map(uri => new URL(uri, url).href);
     if (!segmentUrls.length) throw new Error('Empty media playlist');
 
-    // Ignore expiring hosts/path prefixes, retain order, durations and media identity.
+    // Ignore expiring hosts/path prefixes, retain order, durations, rendition and media identity.
     const canonical = lines(text).filter(l => !l.startsWith('#EXT-X-TOKEN')).map(l =>
-      l.startsWith('#') ? l : new URL(l, url).pathname.split('/').slice(-2).join('/')).join('\n');
-    const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
-      new TextEncoder().encode(mediaId + '\n' + canonical))), b => b.toString(16).padStart(2, '0')).join('');
+      l.startsWith('#') ? l : layoutPath(l, url)).join('\n');
+    const fingerprint = await sha256(mediaId + '\n' + variant + '\n' + canonical);
+    const source = await sha256(url);
+    const partName = group => 'part-' + String(group + 1).padStart(5, '0') + '.ts';
     const folder = 'hls-' + fingerprint.slice(0, 16);
     const output = await directory.getDirectoryHandle(folder, { create: true });
-    let state = { schema: 1, fingerprint, groupSize, segmentCount: segmentUrls.length, completed: {} };
+    let state = { schema: 1, fingerprint, source, groupSize, segmentCount: segmentUrls.length, completed: {} };
     try {
       const handle = await output.getFileHandle('progress.json');
       state = JSON.parse(await (await handle.getFile()).text());
@@ -119,9 +131,28 @@
           state.segmentCount !== segmentUrls.length || !state.completed) throw new Error('Checkpoint does not match');
     } catch (error) { if (error.name !== 'NotFoundError') throw error; }
 
+    // A matching layout is not proof of the same media. When the source URL changed,
+    // compare one fresh segment with committed bytes before reusing or writing anything.
+    if (state.source !== source) {
+      for (let group = 0; group * groupSize < segmentUrls.length; group++) {
+        if (!(state.completed[group]?.bytes > 0)) continue;
+        let file;
+        try { file = await (await output.getFileHandle(partName(group))).getFile(); }
+        catch (error) { if (error.name !== 'NotFoundError') throw error; continue; }
+        if (file.size !== state.completed[group].bytes) continue;
+        const fresh = await request(segmentUrls[group * groupSize], 'bytes');
+        const saved = new Uint8Array(await file.slice(0, fresh.byteLength).arrayBuffer());
+        if (saved.byteLength !== fresh.byteLength || saved.some((byte, i) => byte !== fresh[i])) {
+          throw new Error('Refreshed source has different content; committed parts were kept. ' +
+            'Use a new folder to download it from the start.');
+        }
+        break;
+      }
+      state.source = source;
+    }
+
     let completedSegments = 0, savedBytes = 0, sessionBytes = 0;
     const started = performance.now();
-    const partName = group => 'part-' + String(group + 1).padStart(5, '0') + '.ts';
     const groups = Math.ceil(segmentUrls.length / groupSize);
     const emit = (phase, temporary = 0) => onProgress({ phase, folder, completedSegments,
       totalSegments: segmentUrls.length, savedBytes, currentPartSegments: temporary,

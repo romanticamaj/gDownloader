@@ -46,7 +46,7 @@ Requirements: Node.js 22 or newer for the current prototype; Python 3 and local 
 ```sh
 git clone https://github.com/romanticamaj/gDownloader.git
 cd gDownloader
-node --test experiments/browser-hls/downloader.test.cjs
+node --test experiments/*/*.test.cjs
 python3 scripts/check_repository.py
 ```
 
