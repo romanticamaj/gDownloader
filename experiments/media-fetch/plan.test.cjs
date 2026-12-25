@@ -31,7 +31,7 @@ test('HLS fMP4 media playlist yields an init section and ordered segments', () =
 test('HLS layouts without an adapter fail with a named reason', () => {
   const media = extra => () => hlsTrack('#EXTM3U\n' + extra + '#EXTINF:2,\na.ts\n#EXT-X-ENDLIST\n', BASE + 'i.m3u8');
   assert.equal(reason(media('#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://k"\n')), 'encrypted');
-  assert.equal(reason(media('#EXT-X-BYTERANGE:100@0\n')), 'byterange');
+  assert.equal(reason(media('#EXT-X-BYTERANGE:abc\n')), 'byterange');
   assert.equal(reason(media('#EXT-X-DISCONTINUITY\n')), 'discontinuity');
   assert.equal(reason(() => hlsTrack('#EXTM3U\n#EXTINF:2,\na.ts\n', BASE + 'i.m3u8')), 'live');
   assert.equal(reason(() => hlsTrack('#EXTM3U\n#EXT-X-MAP:URI="a.mp4"\n#EXTINF:2,\na.m4s\n#EXT-X-MAP:URI="b.mp4"\n#EXTINF:2,\nb.m4s\n#EXT-X-ENDLIST\n', BASE + 'i.m3u8')), 'multiple-init');
@@ -84,7 +84,54 @@ test('DASH layouts without an adapter fail with a named reason', () => {
   const at = xml => () => dashTracks(xml, 'https://cdn.example/m.mpd');
   assert.equal(reason(at(mpd(set('<ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>' + template + '<Representation id="v" bandwidth="1"/>')))), 'protected');
   assert.equal(reason(at(mpd(set(template + '<Representation id="v" bandwidth="1"/>')).replace('type="static"', 'type="dynamic"'))), 'live');
-  assert.equal(reason(at(mpd(set('<Representation id="v" bandwidth="1"><BaseURL>whole.mp4</BaseURL><SegmentBase indexRange="0-99"/></Representation>')))), 'segment-base');
+  assert.equal(reason(at(mpd(set('<Representation id="v" bandwidth="1"><SegmentList><SegmentURL media="a.m4s"/></SegmentList></Representation>')))), 'segment-list');
+  assert.equal(reason(at(mpd(set('<Representation id="v" bandwidth="1"/>')))), 'no-addressing');
   assert.equal(reason(at(mpd(set(template + '<Representation id="v" bandwidth="1"/>')).replace('</Period>', '</Period><Period></Period>'))), 'multi-period');
   assert.equal(reason(at('<html></html>')), 'not-dash');
+});
+
+// Manifests are untrusted input: a few bytes must not expand into unbounded work.
+test('DASH expansion is capped and rejects non-positive or non-numeric timing', () => {
+  const timeline = s => mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><SegmentTemplate timescale="10" initialization="i.mp4" media="$Time$.m4s">' +
+    '<SegmentTimeline>' + s + '</SegmentTimeline></SegmentTemplate></Representation></AdaptationSet>');
+  const number = attrs => mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><SegmentTemplate ' + attrs + ' initialization="i.mp4" media="$Number$.m4s"/></Representation></AdaptationSet>');
+  const at = xml => () => dashTracks(xml, 'https://cdn.example/m.mpd');
+  assert.equal(reason(at(timeline('<S t="0" d="1" r="4000000000"/>'))), 'too-many-segments');
+  assert.equal(reason(at(timeline('<S t="0" d="0" r="-1"/>'))), 'template');
+  assert.equal(reason(at(timeline('<S t="0" d="abc"/>'))), 'template');
+  assert.equal(reason(at(number('timescale="1000000" duration="1"'))), 'too-many-segments');
+  assert.equal(reason(at(number('duration="-2"'))), 'template');
+  assert.equal(reason(at(number('duration="2" timescale="0"'))), 'template');
+});
+
+const RANGED = '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI="main.mp4",BYTERANGE="100@0"\n' +
+  '#EXTINF:2,\n#EXT-X-BYTERANGE:200@100\nmain.mp4\n#EXTINF:2,\n#EXT-X-BYTERANGE:300\nmain.mp4\n' +
+  '#EXTINF:2,\n#EXT-X-BYTERANGE:50@0\nb.mp4\n#EXT-X-ENDLIST\n';
+
+test('HLS byte ranges: explicit and implicit offsets, per-file continuation, init range', () => {
+  const track = hlsTrack(RANGED, BASE + 'i.m3u8', { maxRangeBytes: 250 });
+  assert.deepEqual(track.init, { url: BASE + 'main.mp4', offset: 0, length: 100 });
+  assert.deepEqual(track.segments, [{ url: BASE + 'main.mp4', offset: 100, length: 200 },
+    { url: BASE + 'main.mp4', offset: 300, length: 300 }, { url: BASE + 'b.mp4', offset: 0, length: 50 }]);
+});
+
+test('HLS byte ranges: contiguous ranges of one file are merged into fewer requests', () => {
+  const track = hlsTrack(RANGED, BASE + 'i.m3u8');
+  assert.deepEqual(track.segments, [{ url: BASE + 'main.mp4', offset: 100, length: 500 }, { url: BASE + 'b.mp4', offset: 0, length: 50 }]);
+  assert.equal(track.duration, 6);
+});
+
+test('DASH single-file representation becomes a whole-file track', () => {
+  const plan = dashTracks(mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="900000" width="1280" height="720"><BaseURL>video/whole.mp4</BaseURL><SegmentBase indexRange="800-1200"><Initialization range="0-799"/></SegmentBase></Representation></AdaptationSet>' +
+    '<AdaptationSet mimeType="audio/mp4"><Representation id="a" bandwidth="96000"><BaseURL>audio.mp4</BaseURL></Representation></AdaptationSet>'), 'https://cdn.example/x/m.mpd');
+  assert.deepEqual(plan.tracks.map(t => [t.kind, t.container, t.file, t.segments]), [
+    ['video', 'fmp4', 'https://cdn.example/x/video/whole.mp4', undefined], ['audio', 'fmp4', 'https://cdn.example/x/audio.mp4', undefined]]);
+  assert.equal(plan.tracks[0].info.height, 720);
+});
+
+test('DASH segment list of byte ranges in one file is also a whole-file track', () => {
+  const plan = dashTracks(mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><BaseURL>one.mp4</BaseURL>' +
+    '<SegmentList timescale="1000" duration="1000"><Initialization range="0-799"/><SegmentURL mediaRange="800-1999"/><SegmentURL mediaRange="2000-2999"/></SegmentList></Representation></AdaptationSet>'),
+    'https://cdn.example/x/m.mpd');
+  assert.equal(plan.tracks[0].file, 'https://cdn.example/x/one.mp4');
 });

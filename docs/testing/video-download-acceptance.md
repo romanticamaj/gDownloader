@@ -56,9 +56,9 @@ source requests, committed resources, final output and cleanup after failure.
 
 ## Existing executed reference coverage
 
-`node --test experiments/*/*.test.cjs` currently has 36 prototype
-tests: nine downloader cases, ten page-probe cases, sixteen media-fetch cases and
-one merge case. The merge case and two media-fetch end-to-end cases need local
+`node --test experiments/*/*.test.cjs` currently has 48 prototype
+tests: nine downloader cases, ten page-probe cases, 28 media-fetch cases and
+one merge case. The merge case and five media-fetch cases need local
 FFmpeg/FFprobe (the merge case also Python) and report themselves skipped without them. They
 partially inform E04/E05/E12/E14/E15/E20/E21/E23/E24 but do not satisfy them. The
 [site survey](site-survey.md) is a manual procedure with recorded observations, not

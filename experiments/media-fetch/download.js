@@ -11,6 +11,7 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
 });
 async function request(url, { fetchImpl = fetch, signal, headers, retries = 3, retryDelayMs = 500, timeoutMs = 45000 } = {}) {
+  if (!/^https?:$/.test(new URL(url).protocol)) throw new Error('Only http(s) resources are fetched');
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted();
     try {
@@ -27,8 +28,34 @@ async function request(url, { fetchImpl = fetch, signal, headers, retries = 3, r
     }
   }
 }
-const bytesOf = async (url, options) => Buffer.from(await (await request(url, options)).arrayBuffer());
-const name = url => new URL(url).pathname.split('/').pop();
+// Bodies are untrusted: count received bytes and stop at the limit instead of buffering everything.
+async function capped(response, limit, label, first = []) {
+  const parts = [...first];
+  let size = parts.reduce((sum, part) => sum + part.length, 0);
+  for await (const chunk of response.body) {
+    if ((size += chunk.length) > limit) throw new Error(`${label} exceeds ${limit} bytes`);
+    parts.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(parts);
+}
+// A unit is a URL, or { url, offset, length } for part of a larger file.
+async function bytesOf(unit, { maxSegmentBytes = 64 * 1024 * 1024, ...options } = {}) {
+  if (typeof unit === 'string') return capped(await request(unit, options), maxSegmentBytes, 'Segment');
+  if (unit.length > maxSegmentBytes) throw new Error(`Segment exceeds ${maxSegmentBytes} bytes`);
+  const end = unit.offset + unit.length - 1;
+  const response = await request(unit.url, { ...options, headers: { Range: `bytes=${unit.offset}-${end}` } });
+  const range = (response.headers.get('content-range') || '').match(/^bytes (\d+)-(\d+)\//);
+  // A 200 here would be the whole file; never store that as one segment.
+  if (response.status !== 206 || !range || Number(range[1]) !== unit.offset || Number(range[2]) !== end) {
+    await response.body?.cancel();
+    throw new Error('Server did not honor the byte range ' + unit.offset + '-' + end);
+  }
+  const bytes = await capped(response, unit.length, 'Segment');
+  if (bytes.length !== unit.length) throw new Error('Short byte-range response');
+  return bytes;
+}
+const name = unit => typeof unit === 'string' ? new URL(unit).pathname.split('/').pop()
+  : new URL(unit.url).pathname.split('/').pop() + '@' + unit.offset + '+' + unit.length;
 const readJson = async file => { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
 const sizeOf = async file => { try { return (await fs.stat(file)).size; } catch (error) { if (error.code === 'ENOENT') return 0; throw error; } };
 
@@ -88,7 +115,7 @@ async function downloadFile({ url, file, onProgress = () => {}, ...options }) {
 }
 
 // Decide what a URL is from the first bytes of its body, then build the plan.
-async function resolve(url, { maxHeight, ...options } = {}) {
+async function resolve(url, { maxHeight, maxManifestBytes = 16 * 1024 * 1024, ...options } = {}) {
   const response = await request(url, options), reader = response.body.getReader();
   const first = await reader.read(), head = Buffer.from(first.value || []);
   const start = head.toString('utf8', 0, 2048).replace(/^\uFEFF/, '').trimStart();
@@ -97,31 +124,30 @@ async function resolve(url, { maxHeight, ...options } = {}) {
     await reader.cancel();
     return { type: 'file', url, bytes: Number(response.headers.get('content-length')) || null, contentType: response.headers.get('content-type') };
   }
-  const parts = [head];
-  for (let size = head.length; ;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if ((size += value.length) > 16 * 1024 * 1024) { await reader.cancel(); throw new Error('Manifest exceeds 16 MB'); }
-    parts.push(Buffer.from(value));
-  }
-  const text = Buffer.concat(parts).toString('utf8'), finalUrl = response.url || url;
+  reader.releaseLock();
+  const text = (await capped(response, maxManifestBytes, 'Manifest', [head])).toString('utf8'), finalUrl = response.url || url;
   if (kind === 'dash') return { type: 'dash', ...dashTracks(text, finalUrl, { maxHeight }) };
   if (!text.includes('#EXT-X-STREAM-INF')) {
     const track = hlsTrack(text, finalUrl);
     return { type: 'hls', duration: track.duration, tracks: [{ kind: 'muxed', ...track, info: {} }] };
   }
   const pick = selectHls(text, finalUrl, { maxHeight }), tracks = [];
-  const load = async target => hlsTrack(await (await request(target.url, options)).text(), target.url);
+  const load = async target => hlsTrack((await capped(await request(target.url, options), maxManifestBytes, 'Manifest')).toString('utf8'), target.url);
   const { url: videoUrl, ...info } = pick.video;
   tracks.push({ kind: pick.audio ? 'video' : 'muxed', ...await load(pick.video), info });
   if (pick.audio) tracks.push({ kind: 'audio', ...await load(pick.audio), info: { name: pick.audio.name } });
   return { type: 'hls', duration: tracks[0].duration, tracks };
 }
 
-// Stream-copy the downloaded tracks into one MP4. Requires local FFmpeg.
+// Stream-copy the downloaded tracks into one MP4. Requires local FFmpeg. Each input is
+// read only as its declared container and only from a local file, so downloaded bytes
+// cannot make FFmpeg treat them as a playlist or script that names other files or URLs.
 function mux({ inputs, output }) {
+  const demuxer = { ts: 'mpegts', fmp4: 'mov' };
   return new Promise((resolve, reject) => {
-    const child = spawn('ffmpeg', ['-nostdin', '-n', '-v', 'warning', ...inputs.flatMap(input => ['-i', input]),
+    if (inputs.some(input => !demuxer[input.container])) throw new Error('Unknown input container');
+    const child = spawn('ffmpeg', ['-nostdin', '-n', '-v', 'warning',
+      ...inputs.flatMap(input => ['-protocol_whitelist', 'file', '-f', demuxer[input.container], '-i', input.file]),
       ...inputs.flatMap((_, i) => ['-map', String(i)]), '-c', 'copy', '-movflags', '+faststart', output]);
     let log = '';
     child.stderr.on('data', data => { log += data; });

@@ -67,18 +67,20 @@ advertised; MediaSource-backed HLS is not proof of generic Blob transfer.
 ## v0.2 — broaden media support
 
 In this order, chosen on 2026-12-25 to widen the set of ordinary sites that work.
-Items 1–3 have **prototype-tested** reference code in `experiments/media-fetch`
+Items 1–4 have **prototype-tested** reference code in `experiments/media-fetch`
 (see [online samples](testing/online-samples.md)); none is in the extension.
 
 1. [ ] Direct HTTP(S) files with validated Range resume, as the most common case.
 2. [ ] HLS fMP4 with an initialization section and a separate audio rendition.
 3. [ ] A documented DASH subset: static, single period, SegmentTemplate by number or timeline.
-4. [ ] HLS and DASH byte-range addressing (EXT-X-BYTERANGE, SegmentBase/sidx). Two
-   public samples needed it, so it is the next layout gap.
+4. [ ] HLS and DASH byte-range addressing: EXT-X-BYTERANGE, and single-file DASH
+   representations (SegmentBase or a byte-range SegmentList) fetched as whole files.
 5. [ ] Live capture as a separate capability: record a live HLS/DASH window while it
    plays, and tab/stream recording through browser capture APIs with explicit user
    consent. This is recording, not retrieval of an original file, and is labelled so.
-6. [ ] Optional subtitles; queue controls beyond the first verified subset.
+6. [ ] DASH SegmentList with separate media files, multiple periods and index (sidx)
+   parsing for partial retrieval.
+7. [ ] Optional subtitles; queue controls beyond the first verified subset.
 
 Not planned: DRM decryption, and site-specific extraction for platforms whose
 stream addresses come from private, protected APIs.

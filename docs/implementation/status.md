@@ -78,7 +78,13 @@ implemented. The same day added
 manual [site survey](../testing/site-survey.md) of eight public pages; then
 `experiments/media-fetch` for direct files, fMP4/separate-audio HLS and a DASH
 subset (RED: 16 failures; GREEN: 16/16) with [online samples](../testing/online-samples.md);
-total reference suite 36/36. These do not establish installed-extension functionality.
+total reference suite 36/36. A security review of that commit led to four more
+tests (RED: expansion crash, two missing rejections, FFmpeg following a script):
+segment and manifest size caps, a 100,000-segment expansion limit and forced input
+formats for FFmpeg; suite 40/40. On 2026-12-26 byte-range addressing was added
+(RED: 8 failures; GREEN after one further layout found by a generated fixture):
+HLS EXT-X-BYTERANGE with merged contiguous ranges, and single-file DASH
+representations fetched whole; suite 48/48. These do not establish installed-extension functionality.
 
 ## Suggested next goal
 

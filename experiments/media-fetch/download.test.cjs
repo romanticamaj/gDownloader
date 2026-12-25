@@ -135,7 +135,8 @@ async function fetchAll(t, url) {
   const out = await temp(t), plan = await resolve(url), files = [];
   for (const track of plan.tracks) {
     const file = path.join(out, track.kind + (track.container === 'ts' ? '.ts' : '.mp4'));
-    await downloadTrack({ track, file }); files.push(file);
+    if (track.file) await downloadFile({ url: track.file, file }); else await downloadTrack({ track, file });
+    files.push({ file, container: track.container });
   }
   const output = path.join(out, 'output.mp4');
   await mux({ inputs: files, output });
@@ -164,3 +165,86 @@ test('generated fMP4 HLS with a separate audio rendition downloads, muxes and de
   assert.ok(Math.abs(result.duration - 4) < 0.3, 'duration ' + result.duration);
   assert.equal(result.decodeErrors, '');
 });
+
+// Downloaded bytes and manifests are untrusted input.
+test('an oversized segment is refused instead of being buffered', async t => {
+  const base = await server(t, (req, res) => res.end(Buffer.alloc(req.url.endsWith('big') ? 5000 : 100, 1)));
+  const file = path.join(await temp(t), 'video.mp4');
+  await assert.rejects(downloadTrack({ track: { container: 'fmp4', init: base + '/init', segments: [base + '/big'] }, file, maxSegmentBytes: 1000 }), /exceeds 1000 bytes/);
+});
+
+test('an oversized child playlist is refused like an oversized first manifest', async t => {
+  const base = await server(t, (req, res) => res.end(req.url.endsWith('master.m3u8')
+    ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nchild.m3u8\n'
+    : '#EXTM3U\n' + '#EXTINF:2,\nsegment.ts\n'.repeat(500) + '#EXT-X-ENDLIST\n'));
+  await assert.rejects(resolve(base + '/master.m3u8', { maxManifestBytes: 2000 }), /Manifest exceeds 2000 bytes/);
+  assert.equal((await resolve(base + '/master.m3u8')).tracks[0].segments.length, 500);
+});
+
+test('mux reads each input only as its declared container, never as a script naming other files', { skip: !tools && 'needs ffmpeg and ffprobe' }, async t => {
+  const dir = await temp(t);
+  generate(dir, ['-map', '0:v', '-map', '1:a', '-f', 'mpegts', 'private.ts']);
+  await fs.writeFile(path.join(dir, 'video.ts'), "ffconcat version 1.0\nfile 'private.ts'\n");
+  await assert.rejects(mux({ inputs: [{ file: path.join(dir, 'video.ts'), container: 'ts' }], output: path.join(dir, 'leak.mp4') }), /FFmpeg failed/);
+  await mux({ inputs: [{ file: path.join(dir, 'private.ts'), container: 'ts' }], output: path.join(dir, 'ok.mp4') });
+  assert.ok((await fs.stat(path.join(dir, 'ok.mp4'))).size > 0);
+});
+
+async function rangeFixture(t, { ignoreRange = false } = {}) {
+  const blob = Buffer.alloc(1000); for (let i = 0; i < blob.length; i++) blob[i] = i % 251;
+  const state = { ranges: [] };
+  const base = await server(t, (req, res) => {
+    const m = (req.headers.range || '').match(/^bytes=(\d+)-(\d+)$/);
+    state.ranges.push(req.headers.range || 'none');
+    if (!m || ignoreRange) { res.writeHead(200); res.end(blob); return; }
+    res.writeHead(206, { 'Content-Range': `bytes ${m[1]}-${m[2]}/${blob.length}` });
+    res.end(blob.subarray(Number(m[1]), Number(m[2]) + 1));
+  });
+  const u = base + '/single.mp4';
+  return { blob, state, track: { container: 'fmp4', init: { url: u, offset: 0, length: 100 },
+    segments: [{ url: u, offset: 100, length: 400 }, { url: u, offset: 700, length: 300 }] } };
+}
+
+test('byte-range units are fetched with exact Range requests and written in order', async t => {
+  const f = await rangeFixture(t), file = path.join(await temp(t), 'video.mp4');
+  await downloadTrack({ track: f.track, file });
+  assert.deepEqual(await fs.readFile(file), Buffer.concat([f.blob.subarray(0, 500), f.blob.subarray(700, 1000)]));
+  assert.deepEqual([...f.state.ranges].sort(), ['bytes=0-99', 'bytes=100-499', 'bytes=700-999']);
+});
+
+test('a server that ignores Range is refused instead of saving the whole file as one segment', async t => {
+  const f = await rangeFixture(t, { ignoreRange: true }), file = path.join(await temp(t), 'video.mp4');
+  await assert.rejects(downloadTrack({ track: f.track, file }), /did not honor the byte range/i);
+  assert.equal((await fs.stat(file)).size, 0);
+});
+
+test('generated single-file fMP4 HLS with byte ranges downloads, muxes and decodes', { skip: !tools && 'needs ffmpeg and ffprobe' }, async t => {
+  const dir = await temp(t);
+  generate(dir, ['-map', '0:v', '-map', '1:a', '-f', 'hls', '-hls_time', '1', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4', '-hls_flags', 'single_file', 'index.m3u8']);
+  assert.match(await fs.readFile(path.join(dir, 'index.m3u8'), 'utf8'), /#EXT-X-BYTERANGE/);
+  const result = await fetchAll(t, await staticRangeServer(t, dir) + '/index.m3u8');
+  assert.equal(typeof result.plan.tracks[0].segments[0].offset, 'number');
+  assert.deepEqual(result.types, ['audio', 'video']);
+  assert.ok(Math.abs(result.duration - 4) < 0.3, 'duration ' + result.duration);
+  assert.equal(result.decodeErrors, '');
+});
+
+test('generated single-file DASH downloads each track as a whole file, muxes and decodes', { skip: !tools && 'needs ffmpeg and ffprobe' }, async t => {
+  const dir = await temp(t);
+  generate(dir, ['-map', '0:v', '-map', '1:a', '-f', 'dash', '-single_file', '1', 'manifest.mpd']);
+  const result = await fetchAll(t, await staticRangeServer(t, dir) + '/manifest.mpd');
+  assert.deepEqual(result.plan.tracks.map(k => [k.kind, typeof k.file]), [['video', 'string'], ['audio', 'string']]);
+  assert.deepEqual(result.types, ['audio', 'video']);
+  assert.ok(Math.abs(result.duration - 4) < 0.3, 'duration ' + result.duration);
+  assert.equal(result.decodeErrors, '');
+});
+
+async function staticRangeServer(t, dir) {
+  return server(t, async (req, res) => {
+    let body; try { body = await fs.readFile(path.join(dir, decodeURIComponent(req.url.split('?')[0]))); } catch { res.writeHead(404); res.end(); return; }
+    const m = (req.headers.range || '').match(/^bytes=(\d+)-(\d*)$/);
+    if (!m) { res.writeHead(200, { 'Content-Length': body.length }); res.end(body); return; }
+    const start = Number(m[1]), end = m[2] ? Number(m[2]) : body.length - 1;
+    res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${body.length}` }); res.end(body.subarray(start, end + 1));
+  });
+}
