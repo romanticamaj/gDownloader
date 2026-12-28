@@ -1,6 +1,6 @@
 # Implementation handoff and evidence ledger
 
-Updated: 2026-12-25. Status: planning ready; product implementation not started.
+Updated: 2026-12-29. Status: design accepted; product implementation not started.
 
 Tracking issue: [#1 — implement M0–M4](https://github.com/romanticamaj/gDownloader/issues/1).
 
@@ -23,27 +23,41 @@ task **0.1**. No extension, `npm` scripts or product tests exist yet; do not cla
 until the task that creates them lands. The design owns task definitions; this file owns
 current progress.
 
-| Task | State | Dependency | Executed product evidence |
+| Task | State | Depends on | Evidence |
 |---|---|---|---|
-| T0 shell/toolchain/browser runner | pending | None | None |
-| T1 contracts/server/capability gates | pending | T0 | None |
-| T2 video capture/action/correlation | pending | T1 | None |
-| T3 durable queue/scheduler | pending | T1 | None |
-| T4 naming/storage/recovery | pending | T1 | None |
-| T5 HTTP/native transfer | pending | T3, T4 | None |
-| T5b creator Blob transport/capability result | pending | T1 Blob gate, T3, T4 | None |
-| T6 TS HLS/assembly | pending | T1, T4, mux gate | None |
-| T7 leases/refresh/identity | pending | T3, T6 | None |
-| T8 destination/export | pending | T4, T5, T6, target gate | None |
-| T9 composition/permissions/UI | pending | T2, T5b capability result, T7, T8 | None |
-| T10 recovery/scale/evidence | pending | T9 | None |
+| G-mux measurement (Chromium, 2 GB+) | pending; Node pre-check only (design §9.6) | — | None |
+| 0.1 core: sniff, hls, dash, plan | pending | — | None |
+| 0.2 core: identity, naming, estimate | pending | 0.1 | None |
+| 0.3 core: job state machine, scheduler | pending | 0.1 | None |
+| 1.1 manifest, service worker, app shell | pending | — | None |
+| 1.2 package check and build script | pending | 1.1 | None |
+| 1.3 Playwright harness and mock site | pending | 1.1 | None |
+| 1.4 design tokens, components, static prototypes | pending | 1.1 | None |
+| 2.1 content script detection | pending | 0.1, 1.3 | None |
+| 2.2 network observation and matching | pending | 2.1 | None |
+| 2.3 page list, badge, on-video button | pending | 2.2, 1.4 | None |
+| 2.4 per-site permission flow | pending | 2.1 | None |
+| 3.1 stage store and job store | pending | 0.3, 1.3 | None |
+| 3.2 transport | pending | 3.1 | None |
+| 3.3 multi-job engine | pending | 3.2 | None |
+| 3.4 assembly and container conversion | pending | G-mux, 3.1 | None |
+| 3.5 destinations and receipts | pending | 3.4 | None |
+| 4.1 downloads page tables | pending | 3.3, 1.4 | None |
+| 4.2 progress, details, controls | pending | 4.1 | None |
+| 4.3 locales, themes, accessibility | pending | 4.2, 2.3 | None |
+| 4.4 Doctor | pending | 3.5 | None |
+| 5.1 source expiry and guided refresh | pending | 3.3, 2.2 | None |
+| 5.2 failure classes, quota | pending | 3.3 | None |
+| 5.3 resume after tab close and restart | pending | 3.3 | None |
+| 5.4 message validation and boundaries | pending | 2.3, 3.3 | None |
+| 6.1 large-file and memory measurement | pending | 3.5 | None |
+| 6.2 privacy policy, permission rationale | pending | 2.4 | None |
+| 6.3 package, docs, regression checklist | pending | all | None |
+| Release gates R1–R10 (design §9.4) | pending | all | None |
 
-T1 gates are individually tracked in [capability evidence](capability-evidence.md):
-association, creator Blob transport, OPFS/lifecycle, both destinations, large mux.
-Record measured failures/needs-user-interaction separately from unrun tests.
-Real Blob success can remain unavailable while HTTP/HLS development proceeds;
-T5b must still provide the tested unavailable/attempt result and report the gap.
-Required chosen-folder/large-output failures prevent claiming the full first slice.
+Definition of done, the compatibility and interruption matrices, release gates and stop
+conditions are in the [design §9](../plans/2026-12-26-extension-design.md). The older
+T0–T10 table is superseded and removed; its history is in Git.
 
 ## Task evidence format
 
@@ -63,7 +77,7 @@ Mark completed only after its real gate passes. A test runner import error is no
 TDD RED. Mocked browser APIs are unit evidence only. Record failures by name and
 never hide pending native/large-file tests behind a green aggregate status.
 
-## Verification available before T0
+## Verification available before task 1.2
 
 ```sh
 node --test experiments/*/*.test.cjs
@@ -92,17 +106,20 @@ formats for FFmpeg; suite 40/40. On 2026-12-26 byte-range addressing was added
 HLS EXT-X-BYTERANGE with merged contiguous ranges, and single-file DASH
 representations fetched whole; suite 48/48. These do not establish installed-extension functionality.
 
-## Suggested next goal
+## Goal invocation
 
 ```text
-/goal 依照 ~/gDownloader/AGENTS.md 與 docs/implementation/status.md，從 T0 開始，
-以 TDD 完成 docs/superpowers/plans/2026-11-17-extension-implementation.md 的
-M0–M4 首條端到端流程。依賴就緒後以獨立 worktree 平行處理 capture、core、
-platform/media；整合者管理共用介面與 lockfile。持續更新任務狀態與實測證據。
-完成條件包含正確影片/名稱、兩任務並行、來源更新與安全續傳、兩種目錄保存、
-實際輸出完整性及大檔測試。未通過的能力如實記錄並處理，不宣稱所有 blob
-皆可下載。可以本機提交；不要自動 push、merge、發布商店或建立 release。
+/goal 依照 AGENTS.md 與 docs/implementation/status.md，完成
+docs/plans/2026-12-26-extension-design.md §7 的全部任務：先做 G-mux 的 Chromium 量測，
+再依相依順序從 0.1 做到 6.3。每個任務符合 §9.1 的完成定義，在進度表記錄證據，
+各自一個本機提交。完成條件是 §9.4 的發佈關卡 R1–R10 全部滿足：npm test、
+check:ext、test:e2e 全綠；§9.2 相容性矩陣與 §9.3 中斷矩陣每一列都有通過的測試，
+或有量測過的失敗加上已實作的備案；六個能力關卡都有量測紀錄；2 GB 以上的 TS
+在瀏覽器內轉成 MP4、實際存到磁碟並通過解碼檢查；至少 8 個公開示範頁的實測紀錄；
+各介面各狀態的截圖；可重現的 zip；站長手動清單已列出並標為待確認。
+遇到 §9.5 的情況就停下回報。不 push、不 merge、不上架、不建立 release；
+不做 DRM 解密或平台專屬的破解；沒有實測的項目不得標為通過。
 ```
 
-This is a future invocation template, not an active goal or current permission to
-start product coding. Runtime goal creation/budget/status follow the tool contract.
+The owner starts this; it is not active until invoked. Add push permission to the text
+explicitly if wanted.

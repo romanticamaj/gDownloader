@@ -8,7 +8,9 @@ Start with `docs/plans/2026-11-17-project-foundation.md` and `docs/roadmap.md`.
 For video work, read `docs/specs/video-download-experience.md` and map changes to
 `docs/testing/video-download-acceptance.md` before implementation.
 Implementation entrypoint: `docs/implementation/status.md`, then
-`docs/superpowers/plans/2026-11-17-extension-implementation.md`.
+`docs/plans/2026-12-26-extension-design.md` (tasks in §7, definition of done, matrices,
+release gates and stop conditions in §9). ADR 0003 chose native ES modules without a
+bundler; the November plan's task breakdown is superseded.
 Do not describe planned packages, CI jobs or UI screens as shipped features.
 
 The public repository is `romanticamaj/gDownloader`. Publication of the foundation
@@ -29,7 +31,8 @@ the public repository unless the project genuinely needs them.
 
 ## Boundaries
 
-- Keep core scheduling and job rules free of Chrome, DOM and React dependencies.
+- Keep `extension/src/core/` pure: no Chrome, DOM, network or Node APIs. Browser
+  objects reach `extension/src/app/` only by injection.
 - Media parsing produces an assembly plan; platform adapters execute it.
 - Keep browser capture, offscreen coordination, OPFS and export lifecycles in
   the extension adapter layer.
@@ -51,15 +54,15 @@ git diff --check
 
 Python merge helper requires local FFmpeg/FFprobe and completed prototype parts;
 its test reports skipped when those tools are missing.
-There is no root `pnpm test` or extension build yet. `.github/workflows/ci.yml`
+There is no root `npm test` or extension build yet. `.github/workflows/ci.yml`
 checks the reference tests on Linux/macOS and Node.js 22/24, plus repository docs.
 
 ## Implementation goals and TDD
 
 - The product requirements are ready for implementation planning/execution. On a
   new implementation goal, resume the first pending dependency-ready task in the
-  status ledger (initially T0); do not restart research or ask settled scope again.
-- Follow M0–M4 and task contracts in the implementation plan. Browser capability
+  status ledger; do not restart research or ask settled scope again.
+- Follow the task list and contracts in the extension design. Browser capability
   unknowns are measured gates; record evidence/ADR and continue independent tasks
   when a gate fails. Never silently weaken a required release gate.
 - For new behavior, write and execute a test showing the expected assertion failure
@@ -70,7 +73,7 @@ checks the reference tests on Linux/macOS and Node.js 22/24, plus repository doc
   files, browser/OS/permissions, untested limits and next ready task in the ledger.
   Preserve existing experiments; promote behavior through regression fixtures.
 - User-requested parallel implementation uses isolated worktrees/branches for
-  independent ready lanes after T1 freezes contracts. One integrator owns shared
+  independent ready lanes after phase 0 lands. One integrator owns shared
   contracts, dependencies/lockfile, root config and CI; workers do not concurrently
   edit them. Merge in dependency order, then run combined integration checks.
 - If parallel agents are unavailable, run the same ready tasks sequentially.
@@ -81,7 +84,7 @@ checks the reference tests on Linux/macOS and Node.js 22/24, plus repository doc
 - Native folder selection, retained access and >2 GB actual save/mux are separate
   recorded gates. Automation intercepting a chooser requires a real interaction
   test; never substitute OPFS or mark an unrun gate passed.
-- T0 adds actual product scripts and CI before these are advertised as available.
+- Task 1.2 adds actual product scripts and CI before these are advertised as available.
   Update this command section, contributor docs and CI together when that happens.
 - An implementation goal alone does not authorize push/merge/store publication.
   Follow the invoked goal's explicit scope for local commits and external actions.
