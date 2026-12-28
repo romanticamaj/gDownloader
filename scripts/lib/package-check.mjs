@@ -14,6 +14,18 @@ export const EXPECTED = {
   optional_host_permissions: ['http://*/*', 'https://*/*'],
 };
 
+// Keys that decide what the extension can reach are pinned to exact values; any
+// key not listed here at all is refused, so a new capability cannot arrive unnoticed.
+export const PINNED = {
+  content_scripts: undefined,
+  externally_connectable: undefined,
+  web_accessible_resources: undefined,
+  content_security_policy: { extension_pages: "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" },
+  background: { service_worker: 'sw.js', type: 'module' },
+};
+const OTHER_KEYS = ['manifest_version', 'name', 'short_name', 'description', 'version', 'default_locale',
+  'minimum_chrome_version', 'homepage_url', 'icons', 'action'];
+
 const ALLOWED = /\.(json|js|mjs|html|css|png|svg|woff2|txt|md)$|(^|\/)LICENSE$/;
 const REFUSED = /\.test\.|\.e2e\.|\.map$|(^|\/)\.[^/]+$/;
 const TEXT = /\.(js|mjs|html|css|json|svg)$/;
@@ -25,7 +37,8 @@ export function readTree(dir) {
     for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) walk(full);
-      else files.set(path.relative(dir, full).split(path.sep).join('/'), fs.readFileSync(full));
+      else if (entry.isFile()) files.set(path.relative(dir, full).split(path.sep).join('/'), fs.readFileSync(full));
+      else throw new Error(`${path.relative(dir, full)}: not a regular file or directory; links are not followed`);
     }
   };
   walk(dir);
@@ -48,6 +61,11 @@ export function checkPackage(files) {
   for (const [key, expected] of Object.entries(EXPECTED)) {
     if (!sameList(manifest[key], expected)) problems.push(`manifest.json: ${key} is ${JSON.stringify(manifest[key] ?? [])}, expected ${JSON.stringify(expected)}`);
   }
+  for (const [key, expected] of Object.entries(PINNED)) {
+    if (JSON.stringify(manifest[key]) !== JSON.stringify(expected)) problems.push(`manifest.json: ${key} must be ${JSON.stringify(expected) ?? 'absent'}`);
+  }
+  const known = [...Object.keys(EXPECTED), ...Object.keys(PINNED), ...OTHER_KEYS];
+  for (const key of Object.keys(manifest)) if (!known.includes(key)) problems.push(`manifest.json: unexpected manifest key: ${key}`);
   if (manifest.manifest_version !== 3) problems.push('manifest.json: manifest_version must be 3');
   if (!/^\d+\.\d+\.\d+$/.test(manifest.version || '')) problems.push('manifest.json: version must be x.y.z');
   const referenced = [manifest.background?.service_worker, manifest.action?.default_popup,
@@ -55,8 +73,26 @@ export function checkPackage(files) {
     ...(manifest.content_scripts ?? []).flatMap((script) => script.js ?? [])].filter(Boolean);
   for (const name of referenced) if (!files.has(name)) problems.push(`manifest.json: references missing file ${name}`);
 
+  // Vendored files are exempt from the source checks only once their hash is verified.
+  const verified = new Set();
+  for (const name of [...files.keys()].filter((entry) => /^vendor\/[^/]+\/VENDOR\.md$/.test(entry))) {
+    const record = text(name);
+    const file = /\| File \| `(?:dist\/bundles\/)?([^`]+)` \|/.exec(record)?.[1];
+    const hash = /\| SHA-256 \| `([0-9a-f]{64})` \|/.exec(record)?.[1];
+    const target = file && path.posix.join(path.posix.dirname(name), path.posix.basename(file));
+    if (!target || !hash || !files.has(target)) { problems.push(`${name}: vendored file or hash not recorded`); continue; }
+    if (crypto.createHash('sha256').update(files.get(target)).digest('hex') !== hash) problems.push(`${target}: hash differs from ${name}`);
+    else verified.add(target);
+    if (!files.has(path.posix.join(path.posix.dirname(name), 'LICENSE'))) problems.push(`${name}: LICENSE missing beside vendored file`);
+  }
   for (const name of files.keys()) {
-    if (!TEXT.test(name) || VENDOR.test(name)) continue;
+    if (VENDOR.test(name) && !verified.has(name) && !/\/(LICENSE|VENDOR\.md)$/.test(name) && !problems.some((line) => line.startsWith(`${name}: hash differs`))) {
+      problems.push(`${name}: vendored file has no recorded hash`);
+    }
+  }
+
+  for (const name of files.keys()) {
+    if (!TEXT.test(name) || verified.has(name)) continue;
     const source = text(name);
     if (name.startsWith('src/core/')) for (const hit of coreViolations(source)) problems.push(`${name}: core must stay pure (${hit})`);
     if (/\.(js|mjs|html)$/.test(name)) {
@@ -90,15 +126,6 @@ export function checkPackage(files) {
     }
   }
 
-  for (const name of [...files.keys()].filter((entry) => /^vendor\/[^/]+\/VENDOR\.md$/.test(entry))) {
-    const record = text(name);
-    const file = /\| File \| `(?:dist\/bundles\/)?([^`]+)` \|/.exec(record)?.[1];
-    const hash = /\| SHA-256 \| `([0-9a-f]{64})` \|/.exec(record)?.[1];
-    const target = file && path.posix.join(path.posix.dirname(name), path.posix.basename(file));
-    if (!target || !hash || !files.has(target)) { problems.push(`${name}: vendored file or hash not recorded`); continue; }
-    if (crypto.createHash('sha256').update(files.get(target)).digest('hex') !== hash) problems.push(`${target}: hash differs from ${name}`);
-    if (!files.has(path.posix.join(path.posix.dirname(name), 'LICENSE'))) problems.push(`${name}: LICENSE missing beside vendored file`);
-  }
   return problems;
 }
 

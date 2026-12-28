@@ -96,3 +96,11 @@ test('HLS segment count is capped on listed resources, including byte ranges tha
   assert.equal(hlsTrack(most, BASE + 'i.m3u8').segments.length, 100000);
   assert.equal(reason(() => hlsTrack('#EXTM3U\n#EXTINF:1,\n' + 'a'.repeat(9000) + '.ts\n#EXT-X-ENDLIST\n', BASE + 'i.m3u8')), 'url-too-long');
 });
+
+test('resolved HLS URLs are capped: segments, init section, variants and renditions', () => {
+  const long = BASE + 'd/'.repeat(4200);
+  assert.equal(reason(() => hlsTrack('#EXTM3U\n#EXTINF:1,\ns.ts\n#EXT-X-ENDLIST\n', long + 'i.m3u8')), 'url-too-long');
+  assert.equal(reason(() => hlsTrack('#EXTM3U\n#EXT-X-MAP:URI="' + 'a'.repeat(9000) + '.mp4"\n#EXTINF:1,\ns.m4s\n#EXT-X-ENDLIST\n', BASE + 'i.m3u8')), 'url-too-long');
+  assert.equal(reason(() => selectHls('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' + 'v'.repeat(9000) + '.m3u8\n', BASE + 'm.m3u8')), 'url-too-long');
+  assert.equal(reason(() => selectHls('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="' + 'a'.repeat(9000) + '"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv.m3u8\n', BASE + 'm.m3u8')), 'url-too-long');
+});

@@ -1,6 +1,6 @@
 // HLS playlists: text in, ordered resources out. Nothing here makes a request.
-import { MAX_RANGE_BYTES, MAX_SEGMENTS, MAX_URL_LENGTH } from './constants.mjs';
-import { unsupported } from './errors.mjs';
+import { MAX_RANGE_BYTES, MAX_SEGMENTS } from './constants.mjs';
+import { resolveUrl, unsupported } from './errors.mjs';
 import { atOrBelow } from './select.mjs';
 import { sniffManifest } from './sniff.mjs';
 
@@ -22,7 +22,7 @@ export function selectHls(text, url, { maxHeight } = {}) {
     } else if (line.startsWith('#EXT-X-STREAM-INF:')) {
       const a = attributes(line), size = (a.RESOLUTION || '').match(/^(\d+)x(\d+)$/);
       if (!list[i + 1] || list[i + 1].startsWith('#')) throw unsupported('invalid-master');
-      variants.push({ url: new URL(list[i + 1], url).href, bandwidth: Number(a.BANDWIDTH) || 0,
+      variants.push({ url: resolveUrl(list[i + 1], url), bandwidth: Number(a.BANDWIDTH) || 0,
         width: size ? Number(size[1]) : null, height: size ? Number(size[2]) : null,
         frameRate: Number(a['FRAME-RATE']) || null, codecs: a.CODECS || null, group: a.AUDIO || null });
     }
@@ -31,7 +31,7 @@ export function selectHls(text, url, { maxHeight } = {}) {
   const { group, ...video } = atOrBelow(variants, maxHeight);
   const renditions = audio.filter(a => a['GROUP-ID'] === group && a.URI);
   const chosen = renditions.find(a => a.DEFAULT === 'YES') || renditions[0];
-  return { video, audio: chosen ? { url: new URL(chosen.URI, url).href, name: chosen.NAME || null } : null };
+  return { video, audio: chosen ? { url: resolveUrl(chosen.URI, url), name: chosen.NAME || null } : null };
 }
 
 function byteRange(value) {
@@ -52,7 +52,7 @@ export function hlsTrack(text, url, { maxRangeBytes = MAX_RANGE_BYTES } = {}) {
     else if (line.startsWith('#EXT-X-BYTERANGE:')) pending = byteRange(line.slice(17));
     else if (line === '#EXT-X-DISCONTINUITY') throw unsupported('discontinuity');
     else if (line.startsWith('#EXT-X-MAP:')) {
-      const a = attributes(line), target = new URL(a.URI, url).href, range = a.BYTERANGE ? byteRange(a.BYTERANGE) : null;
+      const a = attributes(line), target = resolveUrl(a.URI, url), range = a.BYTERANGE ? byteRange(a.BYTERANGE) : null;
       const next = range ? { url: target, offset: range.offset ?? 0, length: range.length } : target;
       if (init && JSON.stringify(init) !== JSON.stringify(next)) throw unsupported('multiple-init');
       init = next;
@@ -60,8 +60,7 @@ export function hlsTrack(text, url, { maxRangeBytes = MAX_RANGE_BYTES } = {}) {
     else if (!line.startsWith('#')) {
       // Checked per listed resource, before anything is resolved or stored.
       if ((listed += 1) > MAX_SEGMENTS) throw unsupported('too-many-segments');
-      if (line.length > MAX_URL_LENGTH) throw unsupported('url-too-long');
-      const target = new URL(line, url).href;
+      const target = resolveUrl(line, url);
       if (!pending) { segments.push(target); continue; }
       const offset = pending.offset ?? ends.get(target) ?? 0, last = segments.at(-1);
       ends.set(target, offset + pending.length);

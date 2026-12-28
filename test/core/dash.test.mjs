@@ -93,3 +93,12 @@ test('DASH template padding width and expanded URL length are capped', () => {
   assert.equal(reason(at(number('x'.repeat(9000) + '$Number$.m4s'))), 'template');
   assert.equal(dashTracks(number('$Number%05d$.m4s'), 'https://cdn.example/m.mpd').tracks[0].segments[0], 'https://cdn.example/00001.m4s');
 });
+
+test('resolved DASH URLs are capped: base URLs, identifiers and expanded templates', () => {
+  const at = (xml, url = 'https://cdn.example/m.mpd') => () => dashTracks(xml, url);
+  const rep = (id, extra = '') => mpd(extra + '<AdaptationSet mimeType="video/mp4"><Representation id="' + id + '" bandwidth="1"><SegmentTemplate duration="2" initialization="i-$RepresentationID$.mp4" media="$RepresentationID$-$Number$.m4s"/></Representation></AdaptationSet>');
+  assert.equal(reason(at(rep('v'.repeat(9000)))), 'url-too-long');
+  assert.equal(reason(at(rep('v', '<BaseURL>' + 'b/'.repeat(4200) + '</BaseURL>'))), 'url-too-long');
+  assert.equal(reason(at(rep('v'), 'https://cdn.example/' + 'd/'.repeat(4200) + 'm.mpd')), 'url-too-long');
+  assert.equal(reason(at(mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><BaseURL>' + 'f'.repeat(9000) + '.mp4</BaseURL></Representation></AdaptationSet>'))), 'url-too-long');
+});

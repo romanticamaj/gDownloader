@@ -1,6 +1,6 @@
 // DASH manifests (static, single period): text in, tracks out. Nothing here makes a request.
 import { MAX_SEGMENTS, MAX_TEMPLATE_WIDTH, MAX_URL_LENGTH } from './constants.mjs';
-import { unsupported } from './errors.mjs';
+import { resolveUrl, unsupported } from './errors.mjs';
 import { atOrBelow, positive } from './select.mjs';
 
 // Minimal XML reader: elements, attributes and text. Namespace prefixes are dropped.
@@ -34,6 +34,7 @@ function rate(value) {
 }
 function fill(template, values) {
   if (template.length > MAX_URL_LENGTH) throw unsupported('template', 'length');
+  for (const value of Object.values(values)) if (String(value ?? '').length > MAX_URL_LENGTH) throw unsupported('url-too-long');
   return template.replace(/\$(\w*)(?:%0(\d+)d)?\$/g, (all, name, width) => {
     if (!name) return '$';
     if (!(name in values)) throw unsupported('template', name);
@@ -50,7 +51,7 @@ export function dashTracks(text, url, { maxHeight } = {}) {
   if (periods.length !== 1) throw unsupported('multi-period', String(periods.length));
   const period = periods[0];
   const duration = isoDuration(period.attrs.duration) ?? isoDuration(mpd.attrs.mediaPresentationDuration);
-  const base = (from, node) => { const b = child(node, 'BaseURL'); return b && b.text ? new URL(b.text, from).href : from; };
+  const base = (from, node) => { const b = child(node, 'BaseURL'); return b && b.text ? resolveUrl(b.text, from) : from; };
   const periodBase = base(base(url, mpd), period);
   const tracks = [];
   for (const kind of ['video', 'audio']) {
@@ -96,17 +97,17 @@ export function dashTracks(text, url, { maxHeight } = {}) {
         if (!d || !Number.isInteger(repeat) || !Number.isFinite(time)) throw unsupported('template', 'timeline');
         if (repeat < 0) { if (duration === null) throw unsupported('template', 'open repeat'); repeat = Math.max(Math.ceil((duration * timescale - time) / d) - 1, 0); }
         if (segments.length + repeat + 1 > MAX_SEGMENTS) throw unsupported('too-many-segments');
-        for (let i = 0; i <= repeat; i++, time += d) segments.push(new URL(fill(template.media, { ...common, Number: number++, Time: time }), repBase).href);
+        for (let i = 0; i <= repeat; i++, time += d) segments.push(resolveUrl(fill(template.media, { ...common, Number: number++, Time: time }), repBase));
       }
     } else {
       const each = positive(template.duration);
       if (!each || duration === null) throw unsupported('template', 'duration');
       const count = Math.ceil(duration / (each / timescale) - 1e-6);
       if (count > MAX_SEGMENTS) throw unsupported('too-many-segments');
-      for (let i = 0; i < count; i++) segments.push(new URL(fill(template.media, { ...common, Number: number++ }), repBase).href);
+      for (let i = 0; i < count; i++) segments.push(resolveUrl(fill(template.media, { ...common, Number: number++ }), repBase));
     }
     if (!segments.length) throw unsupported('empty');
-    tracks.push({ kind, container: 'fmp4', init: new URL(fill(template.initialization, common), repBase).href, segments, info });
+    tracks.push({ kind, container: 'fmp4', init: resolveUrl(fill(template.initialization, common), repBase), segments, info });
   }
   if (!tracks.length) throw unsupported('empty');
   return { duration, tracks };
