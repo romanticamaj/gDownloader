@@ -98,3 +98,14 @@ test('DASH representations are choices too, and a source that cannot be planned 
   const gone = await describeOption({ fetch: site.fetch, option: option('missing.m3u8', 'hls'), element });
   assert.deepEqual([gone.unsupported, gone.estimate], ['unreadable', null]);
 });
+
+test('a source only the page vouches for keeps that mark when it is described: nothing is sent into the local network', async () => {
+  const cam = 'http://192.168.0.1/cam.m3u8';
+  const site = origin({ [cam]: media(['a.ts']), 'http://192.168.0.1/a.ts': 1000 });
+  const reported = { url: cam, kind: 'hls', evidence: 'observed', witness: 'page', duration: null, unsupported: null };
+  const info = await describeOption({ fetch: site.fetch, option: reported, element, frameUrl: 'https://site.example/watch' });
+  assert.equal(info.unsupported, 'unreadable');
+  assert.deepEqual(site.calls, [], 'no request at all');
+  const neighbour = await describeOption({ fetch: site.fetch, option: reported, element, frameUrl: 'http://192.168.0.7/watch' });
+  assert.equal(neighbour.unsupported, null, 'a page on the local network may point at its neighbours');
+});

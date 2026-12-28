@@ -59,7 +59,13 @@ reports script-fetched addresses and playlist-named ones (bounded to 64 per fram
 they are merged with what the browser observed. Only entries the page could read and
 that were answered 200 or 206 are reported (an entry also exists for a failed or opaque
 load), and an address on the local network that only the page vouches for is not read
-unless the page is on the local network itself. Reading such a playlist from the
+unless the page is on the local network itself. That mark (`witness: 'page'`) stays on
+the option through the describe step. Residual, not closed: the refusal looks at the
+written host, so a name that resolves to a public address for the page and to a local one
+for the extension would still receive one cookieless GET whose answer never returns to the
+page. Task 3.2 (transport) is to send page-vouched reads through the page's own context,
+where the browser's cross-origin and local-network checks apply; until then this is a
+known limit. Reading such a playlist from the
 extension is an ordinary cross-origin request: it works where the other origin allows
 any requester and fails where it allows only the site; the fallback for that (asking
 through the page) belongs to G-transport and is not built yet. Frames a page writes

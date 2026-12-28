@@ -37,7 +37,7 @@ current progress.
 | 2.3 page list, badge, on-video button | **done** | 2.2, 1.4 | See evidence below |
 | 2.4 per-site permission flow | **done** | 2.1 | See evidence below |
 | 3.1 stage store and job store | pending | 0.3, 1.3 | None |
-| 3.2 transport | pending | 3.1 | None |
+| 3.2 transport | pending | 3.1 | None. Carries a review follow-up: reads of addresses only the page vouches for go through the page's context ([capability evidence](capability-evidence.md), G-detect) |
 | 3.3 multi-job engine | pending | 3.2 | None |
 | 3.4 assembly and container conversion | pending | G-mux, 3.1 | None |
 | 3.5 destinations and receipts | pending | 3.4 | None |

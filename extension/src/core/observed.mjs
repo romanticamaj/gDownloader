@@ -93,7 +93,8 @@ export function resolveOptions(candidate, observed, described, { playersNearby =
     if (after.length) return after;
     return items.filter((item) => item.time >= started - EARLY_MS && (before === null || item.time < before - EARLY_MS));
   };
-  const fromNetwork = (items) => items.map((item) => option(item.url, described[item.url], 'observed'));
+  // Who saw the load travels with the option: the page's word is trusted less than the browser's.
+  const fromNetwork = (items) => items.map((item) => ({ ...option(item.url, described[item.url], 'observed'), witness: item.witness === 'page' ? 'page' : 'browser' }));
 
   let options;
   if (source.kind === 'url') {

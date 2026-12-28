@@ -189,3 +189,12 @@ test('what the page reports and what the browser observed are one list, without 
   assert.equal(merged.length, 40);
   assert.ok(merged.some((item) => item.url === 'https://cdn.example/far.m3u8') && merged.some((item) => item.url === 'https://site.example/own.m3u8'), 'guesses are shed before playlists');
 });
+
+test('an option found only through the page\'s own list of loads says so; one the browser saw does not', () => {
+  const candidate = { documentId: 'D', source: { kind: 'stream', state: 'ok' }, declared: [], startedAt: null, duration: null };
+  const described = { 'https://cdn.example/a.m3u8': { kind: 'hls', duration: 10, unsupported: null, children: [] }, 'https://cdn.example/b.m3u8': { kind: 'hls', duration: 20, unsupported: null, children: [] } };
+  const observed = [{ url: 'https://cdn.example/a.m3u8', documentId: 'D', time: 1, hint: 'manifest', witness: 'page', frameUrl: 'https://site.example/' },
+    { url: 'https://cdn.example/b.m3u8', documentId: 'D', time: 2, hint: 'manifest' }];
+  const { options } = resolveOptions(candidate, observed, described);
+  assert.deepEqual(options.map((item) => [item.url.slice(-6), item.evidence, item.witness]).sort(), [['a.m3u8', 'observed', 'page'], ['b.m3u8', 'observed', 'browser']]);
+});

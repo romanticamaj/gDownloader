@@ -62,7 +62,7 @@ async function describeFile({ fetch, option, element, policy }) {
  * as the player reports them. frameUrl: the frame that holds the video. variant: a choice id.
  */
 export async function describeOption({ fetch, option, element = {}, frameUrl, variant = null }) {
-  const policy = requestPolicy(option.url, { namedBy: frameUrl, observed: option.evidence === 'observed' });
+  const policy = requestPolicy(option.url, { namedBy: frameUrl, observed: option.evidence === 'observed', witness: option.witness ?? 'browser' });
   if (!policy.allowed) return refused('unreadable');
   if (option.kind === 'file') return describeFile({ fetch, option, element, policy });
   const text = await playlistText(fetch, option.url, policy);
