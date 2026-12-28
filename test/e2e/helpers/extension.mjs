@@ -9,12 +9,29 @@ import { chromium } from 'playwright';
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const extensionDir = path.join(repoRoot, 'extension');
 
-export async function launchExtension({ profile, downloadsPath } = {}) {
+/** Host patterns for the mock site's two origins. */
+export const MOCK_HOSTS = ['http://127.0.0.1/*', 'http://localhost/*'];
+
+// Chrome's permission prompt is browser UI that automation cannot press. To test what
+// the extension does once a site is allowed, `hosts` loads a copy whose manifest already
+// holds those host permissions. The prompt itself is on the owner's manual checklist.
+function withHosts(hosts) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-ext-'));
+  fs.cpSync(extensionDir, dir, { recursive: true });
+  const file = path.join(dir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  manifest.host_permissions = hosts;
+  fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
+  return dir;
+}
+
+export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
   const ownsProfile = !profile;
   const userDataDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-profile-'));
+  const loaded = hosts ? withHosts(hosts) : extensionDir;
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium', headless: !process.env.GD_HEADED, acceptDownloads: true, downloadsPath,
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: [`--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`],
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const id = new URL(worker.url()).host;
@@ -32,6 +49,16 @@ export async function launchExtension({ profile, downloadsPath } = {}) {
     context, id, worker, problems, userDataDir,
     url: (file) => `chrome-extension://${id}/${file}`,
     async open(file) { const page = await context.newPage(); await page.goto(`chrome-extension://${id}/${file}`); return page; },
-    async close() { await context.close(); if (ownsProfile) fs.rmSync(userDataDir, { recursive: true, force: true }); },
+    /** Tab id of a web page, as the extension sees it. `app` is any open extension page. */
+    async tabId(app, page) {
+      await page.bringToFront();
+      const id = await app.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id);
+      return id;
+    },
+    async close() {
+      await context.close();
+      if (ownsProfile) fs.rmSync(userDataDir, { recursive: true, force: true });
+      if (hosts) fs.rmSync(loaded, { recursive: true, force: true });
+    },
   };
 }

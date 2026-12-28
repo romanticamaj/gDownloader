@@ -6,7 +6,7 @@ is not installed-browser evidence; only the records below are.
 
 | Gate | Question | State |
 |---|---|---|
-| G-detect | Does the content script plus network observation tie the right manifest to the right video? (was G01) | unrun |
+| G-detect | Does the content script plus network observation tie the right manifest to the right video? (was G01) | partly measured: element side passes (task 2.1 evidence in the status ledger); network side pending task 2.2 |
 | G-transport | Do extension-page and page-context requests work on sites that need a session or an origin check? (was G02) | unrun |
 | G-stage | OPFS staging, checkpoints and reconciliation after the downloads page closes (was G03) | unrun |
 | **G-mux** | In-browser container conversion at 2 GB+ without re-encoding | **pass** (below) |
