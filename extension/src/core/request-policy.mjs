@@ -9,6 +9,8 @@
 //   3. The namer's own origin gets what the namer itself was given (a page: the session).
 //   4. Any other origin is requested only if the browser was seen loading that exact
 //      address, and then without the session.
+//   5. When the only witness of that load is the page itself, an address that is
+//      literally on the local network is refused unless the page is too.
 // Rule 4 is what keeps a page from aiming requests at the local network: host names
 // are not inspected for that, because a name says nothing reliable about where it resolves.
 
@@ -27,13 +29,16 @@ function webUrl(value) {
 /**
  * namedBy: the page or playlist the address came from. observed: the browser was seen
  * loading this exact address. parent: the policy the naming playlist was read under.
+ * witness: 'page' when only the page's own list of loads says so, not the browser.
  */
-export function requestPolicy(target, { namedBy, observed = false, parent = null } = {}) {
+export function requestPolicy(target, { namedBy, observed = false, parent = null, witness = 'browser' } = {}) {
   const url = webUrl(target);
   if (!url) return refuse('scheme');
   const by = webUrl(namedBy);
   if (by && by.origin === url.origin) return allow(parent ? parent.credentials : 'include');
-  return observed ? allow('omit') : refuse('unobserved');
+  if (!observed) return refuse('unobserved');
+  if (witness === 'page' && isPrivateHost(url.hostname) && !(by && isPrivateHost(by.hostname))) return refuse('private-network');
+  return allow('omit');
 }
 
 /**

@@ -111,9 +111,11 @@
     for (const entry of entries) {
       const type = entry.initiatorType;
       if (typeof entry.name !== 'string' || entry.name.length > 4096 || !/^https?:/i.test(entry.name)) continue;
+      // Only loads that were answered and that the page could read; an attempt (status 0) proves nothing.
+      if (entry.responseStatus !== 200 && entry.responseStatus !== 206) continue;
       if (!playlistName(entry.name) && ((type !== 'fetch' && type !== 'xmlhttprequest') || plainlyNot(entry.name))) continue;
       if (resources.some((item) => item.url === entry.name)) continue;
-      resources.push({ url: entry.name, type, time: performance.timeOrigin + entry.startTime });
+      resources.push({ url: entry.name, type, time: performance.timeOrigin + entry.startTime, status: entry.responseStatus });
       if (resources.length > MAX_RESOURCES) {
         const guess = resources.findIndex((item) => !playlistName(item.url));
         resources.splice(guess === -1 ? 0 : guess, 1);

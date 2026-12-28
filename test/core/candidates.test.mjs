@@ -81,22 +81,23 @@ test('a candidate carries what the network side needs: the browser\'s document i
 test('what a page loaded is reported too, bounded and typed, and bound to the browser\'s id for that page', () => {
   const junk = Array.from({ length: 300 }, (_, i) => ({ url: `https://cdn.example/x/${i}`, type: 'fetch', time: 1000 + i }));
   const snapshot = normalizeSnapshot({ documentId: 'own', url: 'https://site.example/', top: true, hints: {}, videos: [],
-    resources: [{ url: 'https://cdn.example/v/master.m3u8', type: 'fetch', time: 1700000000000.4 }, { url: 7, type: 'fetch', time: 1 }, { url: 'https://cdn.example/a', type: {}, time: 'soon' }, null, ...junk] });
+    resources: [{ url: 'https://cdn.example/v/master.m3u8', type: 'fetch', time: 1700000000000.4, status: 200 }, { url: 7, type: 'fetch', time: 1 }, { url: 'https://cdn.example/a', type: {}, time: 'soon', status: '200' }, null, ...junk] });
   assert.equal(snapshot.resources.length, 64);
-  assert.deepEqual(snapshot.resources[0], { url: 'https://cdn.example/v/master.m3u8', type: 'fetch', time: 1700000000000.4 });
-  assert.deepEqual(snapshot.resources[1], { url: 'https://cdn.example/a', type: '', time: 0 });
+  assert.deepEqual(snapshot.resources[0], { url: 'https://cdn.example/v/master.m3u8', type: 'fetch', time: 1700000000000.4, status: 200 });
+  assert.deepEqual(snapshot.resources[1], { url: 'https://cdn.example/a', type: '', time: 0, status: 0 });
   assert.deepEqual(normalizeSnapshot({ documentId: 'own', url: 'https://site.example/', videos: [] }).resources, [], 'an older sensor reports none');
 
   const frames = [
     { frameId: 0, documentId: 'CHROME-TOP', result: { documentId: 'own', url: 'https://site.example/watch', top: true, hints: {}, videos: [], resources: [
-      { url: 'https://cdn.example/v/master.m3u8', type: 'fetch', time: 5000 }, { url: 'https://cdn.example/v/seg-1.ts', type: 'fetch', time: 5100 },
-      { url: 'https://cdn.example/api/config', type: 'xmlhttprequest', time: 4000 }, { url: 'https://site.example/logo.png', type: 'img', time: 100 }] } },
-    { frameId: 4, documentId: 'CHROME-INNER', result: { documentId: 'own2', url: 'https://embed.example/p', top: false, hints: {}, videos: [], resources: [{ url: 'https://embed.example/v.mpd', type: 'other', time: 6000 }] } },
+      { url: 'https://cdn.example/v/master.m3u8', type: 'fetch', time: 5000, status: 200 }, { url: 'https://cdn.example/v/seg-1.ts', type: 'fetch', time: 5100, status: 200 },
+      { url: 'https://cdn.example/api/config', type: 'xmlhttprequest', time: 4000, status: 200 }, { url: 'https://site.example/logo.png', type: 'img', time: 100, status: 200 },
+      { url: 'http://192.168.0.1/admin.m3u8', type: 'fetch', time: 4500, status: 0 }] } },
+    { frameId: 4, documentId: 'CHROME-INNER', result: { documentId: 'own2', url: 'https://embed.example/p', top: false, hints: {}, videos: [], resources: [{ url: 'https://embed.example/v.mpd', type: 'other', time: 6000, status: 206 }] } },
     { frameId: 9, result: null },
   ];
   assert.deepEqual(resourcesFromFrames(frames), [
-    { url: 'https://cdn.example/v/master.m3u8', documentId: 'CHROME-TOP', frameId: 0, time: 5000, hint: 'manifest' },
-    { url: 'https://cdn.example/api/config', documentId: 'CHROME-TOP', frameId: 0, time: 4000, hint: 'possible' },
-    { url: 'https://embed.example/v.mpd', documentId: 'CHROME-INNER', frameId: 4, time: 6000, hint: 'manifest' },
+    { url: 'https://cdn.example/v/master.m3u8', documentId: 'CHROME-TOP', frameId: 0, time: 5000, hint: 'manifest', witness: 'page', frameUrl: 'https://site.example/watch' },
+    { url: 'https://cdn.example/api/config', documentId: 'CHROME-TOP', frameId: 0, time: 4000, hint: 'possible', witness: 'page', frameUrl: 'https://site.example/watch' },
+    { url: 'https://embed.example/v.mpd', documentId: 'CHROME-INNER', frameId: 4, time: 6000, hint: 'manifest', witness: 'page', frameUrl: 'https://embed.example/p' },
   ]);
 });

@@ -53,3 +53,14 @@ test('private hosts are recognised in their literal forms, including IPv4 carrie
     '[::ffff:a00:1]', '[::a00:1]', '[64:ff9b::a00:1]', '[2002:a00:1::]', 'printer.local', 'intranet', 'build.internal', 'nas.lan', 'x.home.arpa']) assert.equal(isPrivateHost(host), true, host);
   for (const host of ['example.com', '8.8.8.8', '172.32.0.1', '11.0.0.1', '[2001:db8::1]', '[2606:4700::1111]']) assert.equal(isPrivateHost(host), false, host);
 });
+
+test('what only the page says it loaded is not followed into the local network', () => {
+  const page = 'https://site.example/watch';
+  const reported = { namedBy: page, observed: true, witness: 'page' };
+  assert.deepEqual(requestPolicy('https://cdn.example/far.m3u8', reported), { allowed: true, credentials: 'omit', redirect: 'error' });
+  for (const target of ['http://192.168.1.1/a.m3u8', 'http://localhost:8080/a.m3u8', 'http://[::1]/a.m3u8', 'http://printer.local/a.m3u8', 'http://169.254.169.254/latest/a.m3u8']) {
+    assert.deepEqual(requestPolicy(target, reported), { allowed: false, reason: 'private-network' }, target);
+  }
+  assert.equal(requestPolicy('http://192.168.1.9/a.m3u8', { namedBy: 'http://192.168.1.2/watch', observed: true, witness: 'page' }).allowed, true, 'a page on the local network may point at its neighbours');
+  assert.equal(requestPolicy('http://192.168.1.1/a.m3u8', { namedBy: page, observed: true }).allowed, true, 'the browser itself saw this one answered, with access the user gave');
+});

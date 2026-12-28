@@ -47,7 +47,7 @@ export function normalizeSnapshot(raw) {
     videos: raw.videos.slice(0, MAX_VIDEOS_PER_FRAME).map(normalizeVideo).filter(Boolean),
     // Addresses the page loaded, as its own resource timing list has them.
     resources: (Array.isArray(raw.resources) ? raw.resources : []).filter((item) => item && typeof item.url === 'string').slice(0, MAX_RESOURCES)
-      .map((item) => ({ url: text(item.url, MAX_URL_LENGTH + 1), type: text(item.type, 24), time: finite(item.time) })),
+      .map((item) => ({ url: text(item.url, MAX_URL_LENGTH + 1), type: text(item.type, 24), time: finite(item.time), status: Number.isInteger(item.status) ? item.status : 0 })),
   };
 }
 
@@ -119,7 +119,8 @@ export function resourcesFromFrames(frames) {
     const documentId = typeof frame.documentId === 'string' ? frame.documentId.slice(0, 64) : snapshot.documentId;
     for (const item of snapshot.resources) {
       const hint = relevantResource(item);
-      if (hint) list.push({ url: item.url, documentId, frameId: frame.frameId, time: item.time, hint });
+      // `witness`: the page said so, the browser did not. `frameUrl`: which page said it.
+      if (hint) list.push({ url: item.url, documentId, frameId: frame.frameId, time: item.time, hint, witness: 'page', frameUrl: snapshot.url });
     }
   }
   return list;

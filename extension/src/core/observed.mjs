@@ -144,7 +144,9 @@ export function urlsToCheck(candidates, observed, { max = MAX_CONTENT_CHECKS } =
 const NOT_A_PLAYLIST = /\.(ts|m4s|mp4|m4v|m4a|aac|mp3|webm|mov|js|mjs|css|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|html?|vtt|srt|key|wasm|map)$/i;
 
 /** The same question for an address from a page's resource timing list, which has no content type. */
-export function relevantResource({ url, type }) {
+export function relevantResource({ url, type, status }) {
+  // A timing entry exists for a load that failed or that the page was not allowed to read (status 0): that is an attempt, not a load.
+  if (status !== 200 && status !== 206) return null;
   if (typeof url !== 'string' || url.length > MAX_URL_LENGTH || !/^https?:\/\//i.test(url)) return null;
   const path = url.split(/[?#]/)[0];
   if (/\.(m3u8|mpd)$/i.test(path)) return 'manifest';

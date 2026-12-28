@@ -56,7 +56,10 @@ only, playlist served from `http://localhost`): the browser reported the same-or
 playlist to the extension and nothing for the other origin; the page's own resource
 timing list, read by the sensor, named both with their start times. The sensor therefore
 reports script-fetched addresses and playlist-named ones (bounded to 64 per frame), and
-they are merged with what the browser observed. Reading such a playlist from the
+they are merged with what the browser observed. Only entries the page could read and
+that were answered 200 or 206 are reported (an entry also exists for a failed or opaque
+load), and an address on the local network that only the page vouches for is not read
+unless the page is on the local network itself. Reading such a playlist from the
 extension is an ordinary cross-origin request: it works where the other origin allows
 any requester and fails where it allows only the site; the fallback for that (asking
 through the page) belongs to G-transport and is not built yet. Frames a page writes

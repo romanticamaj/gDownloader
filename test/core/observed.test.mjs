@@ -163,7 +163,7 @@ test('a master playlist cannot make the description grow without bound', () => {
 });
 
 test('a loaded address is worth a look when it is named like a playlist or was fetched by script and is not plainly something else', () => {
-  const kind = (url, type = 'fetch') => relevantResource({ url, type });
+  const kind = (url, type = 'fetch', status = 200) => relevantResource({ url, type, status });
   assert.equal(kind('https://cdn.example/v/master.m3u8?sig=1'), 'manifest');
   assert.equal(kind('https://cdn.example/v/a.MPD', 'video'), 'manifest');
   assert.equal(kind('https://cdn.example/v/list', 'xmlhttprequest'), 'possible');
@@ -176,6 +176,8 @@ test('a loaded address is worth a look when it is named like a playlist or was f
   assert.equal(kind('blob:https://site.example/1'), null);
   assert.equal(kind('https://cdn.example/' + 'a'.repeat(9000) + '.m3u8'), null);
   assert.equal(kind(42), null);
+  assert.equal(kind('https://cdn.example/v/master.m3u8', 'fetch', 206), 'manifest');
+  for (const status of [0, 404, 302, 500, undefined, '200']) assert.equal(relevantResource({ url: 'https://cdn.example/v/master.m3u8', type: 'fetch', status }), null, `an attempt is not a load: ${status}`);
 });
 
 test('what the page reports and what the browser observed are one list, without repeats and within the same bound', () => {

@@ -12,11 +12,12 @@ export async function resolveTab({ chrome, fetch }, tabId) {
   // Two witnesses of what the page loaded: the browser (only for origins the extension was allowed) and the page itself.
   const observed = mergeObserved(await readObserved(chrome, tabId), scan.resources ?? []);
   const described = {};
-  const seen = new Set(observed.map((item) => item.url));
+  const seen = new Map(observed.map((item) => [item.url, item]));
   // The frame whose markup named an address decides how far that address is trusted.
   const namer = (url) => scan.candidates.find((item) => item.source.url === url || item.declared.includes(url))?.frameUrl;
   await Promise.all(urlsToCheck(scan.candidates, observed).map(async (url) => {
-    const policy = requestPolicy(url, { namedBy: namer(url), observed: seen.has(url) });
+    const sighting = seen.get(url);
+    const policy = requestPolicy(url, { namedBy: namer(url) ?? sighting?.frameUrl, observed: !!sighting, witness: sighting?.witness ?? 'browser' });
     if (policy.allowed) described[url] = describeManifest(await playlistText(fetch, url, policy), url);
   }));
   return { ok: true, videos: resolveAll(scan.candidates, observed, described) };
