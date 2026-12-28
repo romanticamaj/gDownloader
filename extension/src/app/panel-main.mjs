@@ -5,13 +5,14 @@ import { panelVideos } from '../core/panel-model.mjs';
 import { describeOption } from './describe.mjs';
 import { loadPrefs, resolveMode } from './prefs.mjs';
 import { pageFetch } from './page-fetch.mjs';
+import { pinningFetch } from './pin.mjs';
 import { resolveTab } from './resolve.mjs';
 import { unwatchSite, watchSite } from './site-access.mjs';
 import { renderPanel } from './view/panel.mjs';
 
 const LOOKS_AT_ONCE = 3;
 const FOCUS_FRESH_MS = 15000;
-const request = (...args) => fetch(...args);
+const request = pinningFetch((...args) => fetch(...args), Request);
 
 const params = new URLSearchParams(location.search);
 const named = Number(params.get('tab'));

@@ -194,3 +194,16 @@ test('a playlist\'s text is read through the same ladder, whole, and bounded', a
   assert.equal((await failure(huge.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW, maxBytes: 1000 }))).kind, 'too-large');
   assert.equal((await failure(transport.readText({ url: 'https://cdn.example/v.m3u8', policy: { allowed: false, reason: 'scheme' } }))).kind, 'refused');
 });
+
+test('a pinned request carries the pin in the extension\'s context; a context that cannot pin is passed over, and the page\'s own context needs none', async () => {
+  const PINNED = { ...ALLOW, addressSpace: 'public' };
+  const seen = [];
+  const answering = (name) => async (url, init) => { seen.push([name, init.targetAddressSpace ?? null]); return new Response('#EXTM3U', { status: 200 }); };
+  await createTransport([{ name: 'extension', fetch: answering('extension'), pin: 'option' }]).readText({ url: 'https://site.example/a.m3u8', policy: PINNED });
+  await createTransport([{ name: 'extension', fetch: answering('old'), pin: 'none' }, { name: 'page', fetch: answering('page'), pin: 'browser' }]).readText({ url: 'https://site.example/a.m3u8', policy: PINNED });
+  await createTransport([{ name: 'extension', fetch: answering('old-unpinned'), pin: 'none' }]).readText({ url: 'http://nas.local/a.m3u8', policy: ALLOW });
+  assert.deepEqual(seen, [['extension', 'public'], ['page', null], ['old-unpinned', null]]);
+  const error = await createTransport([{ name: 'extension', fetch: answering('never'), pin: 'none' }]).readText({ url: 'https://site.example/a.m3u8', policy: PINNED }).catch((caught) => caught);
+  assert.deepEqual([error.kind, error.reason], ['refused', 'unpinnable']);
+  assert.equal(seen.length, 3, 'no request was made without the pin');
+});

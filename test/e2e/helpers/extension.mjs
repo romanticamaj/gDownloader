@@ -29,14 +29,14 @@ export function patched({ hosts, without }) {
 
 // `dir` loads an already prepared copy: the extension's id comes from its path, so a test that restarts the
 // browser and expects to find its storage again must load the same directory both times.
-export async function launchExtension({ profile, downloadsPath, hosts, without, dir } = {}) {
+export async function launchExtension({ profile, downloadsPath, hosts, without, dir, args = [] } = {}) {
   const ownsProfile = !profile;
   const userDataDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-profile-'));
   const copied = !dir && Boolean(hosts || without);
   const loaded = dir ?? (copied ? patched({ hosts, without }) : extensionDir);
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium', headless: !process.env.GD_HEADED, acceptDownloads: true, downloadsPath,
-    args: [`--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`],
+    args: [`--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`, ...args],
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const id = new URL(worker.url()).host;

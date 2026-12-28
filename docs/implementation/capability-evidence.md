@@ -125,6 +125,33 @@ automation cannot perform: owner's manual list. A page whose Content-Security-Po
 restricts `connect-src` may stop the relay's request; not measured. The relay needs the
 source page to stay open; reopening it is task 5.1.
 
+### Addendum, 2026-12-29: requests are pinned to public addresses
+
+Found by review of the download rule (3.3): whether an address is on the local network
+was judged from the host name's literal form, and a name can resolve anywhere. Measured
+in the same Chromium, from an extension page with host access, against the fixture
+server on the loopback address (`--host-resolver-rules` maps `*.test` there):
+
+| Request | Result | Reached the server |
+|---|---|---|
+| loopback address, no option | 200 | yes |
+| loopback address, `targetAddressSpace: 'public'` | `TypeError: Failed to fetch` | no |
+| a `*.test` name, no option | 200 | yes |
+| a `*.test` name, `targetAddressSpace: 'public'` | `TypeError: Failed to fetch` | no |
+
+`'local'` and `'private'` are refused for a loopback target as well; `'loopback'` and
+`'unknown'` are let through. A `Request` built with an unknown value throws, which is how
+support is detected (`extension/src/app/pin.mjs`); where it is absent a pinned request is
+not made in the extension's context at all.
+
+Rule now in force (request-policy rule 7): every request made on the word of a page or
+playlist that is not itself literally local carries the pin. With the pin removed, the
+engine test downloads from the loopback server under a public-looking name; with it, no
+request arrives and the job waits. A site on a private network under an ordinary domain
+name therefore downloads only through its own open page, where the browser applies that
+page's limits. Not established: the first Chrome version with the option, and how the
+failure can be told apart from an ordinary network failure (the user sees "network").
+
 ## G-stage — pass, 2026-12-29
 
 Measured by `test/e2e/stage.e2e.mjs` in Playwright's Chromium 161 on macOS arm64, with

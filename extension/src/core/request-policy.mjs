@@ -15,11 +15,22 @@
 //      its playlist names may be fetched from other origins too, without the session,
 //      except that a page or playlist on the public web cannot send a request to a
 //      literally local address. The address must still have come from somewhere.
-// Rule 4 is what keeps a page from aiming requests at the local network: host names
-// are not inspected for that, because a name says nothing reliable about where it resolves.
+//   7. A request made on the word of the public web is pinned to public addresses
+//      (`addressSpace: 'public'`): the browser refuses it before connecting when the
+//      name resolves to this machine or the local network. A name says nothing
+//      reliable about where it resolves, so rules 4–6 alone do not keep a page from
+//      aiming a request there. Not pinned: requests vouched for by a page that is
+//      itself local, and a visibly local address the browser was seen loading.
+//   8. A secure playlist cannot send a download to a plain-http address elsewhere.
 
 const refuse = (reason) => ({ allowed: false, reason });
-const allow = (credentials) => ({ allowed: true, credentials, redirect: 'error' });
+const allow = (credentials, pinned) => ({ allowed: true, credentials, redirect: 'error', ...(pinned ? { addressSpace: 'public' } : {}) });
+
+/** The options every permitted request is made with. `targetAddressSpace` is how the browser is told of the pin. */
+export function requestInit(policy) {
+  if (!policy?.allowed) throw new Error('Request not allowed');
+  return { credentials: policy.credentials, redirect: policy.redirect, cache: 'no-store', ...(policy.addressSpace ? { targetAddressSpace: policy.addressSpace } : {}) };
+}
 
 function webUrl(value) {
   try {
@@ -40,12 +51,18 @@ export function requestPolicy(target, { namedBy, observed = false, parent = null
   const url = webUrl(target);
   if (!url) return refuse('scheme');
   const by = webUrl(namedBy);
-  if (by && by.origin === url.origin) return allow(parent ? parent.credentials : 'include');
-  const local = isPrivateHost(url.hostname) && !(by && isPrivateHost(by.hostname));
-  if (intent === 'download' && by && (!parent || parent.allowed)) return local ? refuse('private-network') : allow('omit');
+  const targetLocal = isPrivateHost(url.hostname);
+  const pinned = !targetLocal && !(by && isPrivateHost(by.hostname));
+  if (by && by.origin === url.origin) return allow(parent ? parent.credentials : 'include', pinned);
+  const local = targetLocal && !(by && isPrivateHost(by.hostname));
+  if (intent === 'download' && by && (!parent || parent.allowed)) {
+    if (local) return refuse('private-network');
+    if (by.protocol === 'https:' && url.protocol === 'http:') return refuse('insecure');
+    return allow('omit', pinned);
+  }
   if (!observed) return refuse('unobserved');
   if (witness === 'page' && local) return refuse('private-network');
-  return allow('omit');
+  return allow('omit', pinned);
 }
 
 /**

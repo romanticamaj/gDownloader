@@ -26,6 +26,7 @@ const boot = (app, limits = {}) => app.evaluate(async (given) => {
   const { createEngine } = await import('/src/app/engine.mjs');
   const { openJobStore } = await import('/src/app/job-store.mjs');
   const { pageFetch } = await import('/src/app/page-fetch.mjs');
+  const { canPin, pinningFetch } = await import('/src/app/pin.mjs');
   const jobs = await openJobStore(chrome.storage.local);
   const root = await navigator.storage.getDirectory();
   const assemble = async ({ layout, stage }) => {
@@ -37,18 +38,18 @@ const boot = (app, limits = {}) => app.evaluate(async (given) => {
   };
   const engine = createEngine({ jobs, root, limits: given, assemble,
     deliver: async ({ job, artifact }) => ({ backend: 'test', name: job.fileName, ...artifact }),
-    contextsFor: (job) => [{ name: 'extension', fetch: (url, init) => fetch(url, init) },
-      ...(job.candidate.tabId ? [{ name: 'page', fetch: pageFetch(chrome, { tabId: job.candidate.tabId, documentId: job.candidate.documentId }) }] : [])] });
+    contextsFor: (job) => [{ name: 'extension', fetch: pinningFetch((url, init) => fetch(url, init), Request), pin: canPin(Request) ? 'option' : 'none' },
+      ...(job.candidate.tabId ? [{ name: 'page', fetch: pageFetch(chrome, { tabId: job.candidate.tabId, documentId: job.candidate.documentId }), pin: 'browser' }] : [])] });
   window.gd = { jobs, engine };
   await engine.start();
 }, limits);
 
-async function world({ profile } = {}) {
+async function world({ profile, hosts = MOCK_HOSTS, args = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-engine-'));
   const site = await startSite();
   site.page('watch', '<h1>Watch</h1>');
-  const copy = patched({ hosts: MOCK_HOSTS });
-  let ext = await launchExtension({ hosts: MOCK_HOSTS, profile, dir: copy });
+  const copy = patched({ hosts });
+  let ext = await launchExtension({ hosts, profile, dir: copy, args });
   let app = await ext.open('app.html');
   const self = {
     dir, site, get ext() { return ext; }, get app() { return app; },
@@ -60,7 +61,7 @@ async function world({ profile } = {}) {
     command: (id, type) => app.evaluate(([i, t]) => window.gd.engine.command(i, t), [id, type]),
     progress: (id) => app.evaluate((i) => window.gd.engine.progress(i), id),
     async reopen() { await app.close(); app = await ext.open('app.html'); },
-    async relaunch() { await ext.close(); ext = await launchExtension({ hosts: MOCK_HOSTS, profile, dir: copy }); app = await ext.open('app.html'); },
+    async relaunch() { await ext.close(); ext = await launchExtension({ hosts, profile, dir: copy, args }); app = await ext.open('app.html'); },
     parts: (name) => site.requestsFor(new RegExp(`^/m/${name}/seg-`)).filter((entry) => entry.method === 'GET'),
     async close() { await ext.close(); await site.close(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(copy, { recursive: true, force: true }); },
   };
@@ -229,5 +230,26 @@ test('a plain file: in ranges when the server allows, in one piece when it does 
     assert.ok(served('ranged') < data.length + 1024 * 1024 + 200000, 'a break costs one range, not the file');
     assert.deepEqual(gets('whole').filter((entry) => entry.status === 200 && !entry.cut).length >= 1, true);
     assert.ok(served('whole') >= data.length + 3000000, 'without ranges a break means starting over, and the bytes served show it');
+  } finally { await w.close(); }
+});
+
+test('a public-looking name that resolves to this machine is not reached, while a page that is itself local still works', async () => {
+  // Every *.test name resolves to the loopback address, as a hostile DNS record could arrange for a router or a local service.
+  const w = await world({ hosts: [...MOCK_HOSTS, 'http://*.test/*'], args: ['--host-resolver-rules=MAP *.test 127.0.0.1'] });
+  try {
+    const port = new URL(w.site.origin).port;
+    const a = stream(w.dir, 'a', 4, 20000);
+    w.site.mount('a', a.folder);
+    await boot(w.app, { baseRetryDelayMs: 20 });
+    const reachable = await w.app.evaluate(async (url) => (await fetch(url)).status, `http://device.test:${port}/m/a/seg-001.ts`);
+    assert.equal(reachable, 200, 'without the pin the extension does reach it: the name resolves and access is granted');
+    const before = w.site.requestsFor(/^\/m\/a\//).length;
+    await w.enqueue('named', `http://media.test:${port}/m/a/index.m3u8`, { frameUrl: `http://site.test:${port}/p/watch` });
+    const named = await w.until('named', (job) => job.state === 'waiting' || job.state === 'failed' || job.state === 'completed');
+    assert.deepEqual([named.state, named.reason], ['waiting', 'network']);
+    assert.equal(w.site.requestsFor(/^\/m\/a\//).length, before, 'no request reached the server');
+    // A page that is itself on the local network keeps working, by its literal address.
+    await w.enqueue('local', w.site.url('/m/a/index.m3u8'));
+    assert.equal((await w.until('local', (job) => !['queued', 'resolving', 'downloading', 'assembling', 'exporting'].includes(job.state))).receipt?.sha, a.expected);
   } finally { await w.close(); }
 });

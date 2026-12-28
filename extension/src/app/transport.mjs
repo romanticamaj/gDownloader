@@ -3,6 +3,7 @@
 // from core/request-policy.mjs, and nothing is handed on for storing until the answer
 // has been checked against what was asked.
 import { MAX_MANIFEST_BYTES, MAX_SEGMENT_BYTES } from '../core/constants.mjs';
+import { requestInit } from '../core/request-policy.mjs';
 import { checkPartial, describeProbe, validatorOf } from '../core/transfer.mjs';
 
 const IDLE_MS = 30000;
@@ -27,7 +28,7 @@ async function send(fetch, url, { policy, headers = {}, signal }) {
   signal?.addEventListener('abort', outer, { once: true });
   const release = () => signal?.removeEventListener('abort', outer);
   try {
-    const response = await fetch(url, { credentials: policy.credentials, redirect: policy.redirect, cache: 'no-store', headers, signal: control.signal });
+    const response = await fetch(url, { ...requestInit(policy), headers, signal: control.signal });
     return { response, control, release };
   } catch (error) {
     release();
@@ -132,18 +133,29 @@ const turnedAway = (error) => error.kind === 'http' && (error.status === 401 || 
  * is tried; what worked is remembered per origin. When none is let in, the error says
  * so (`blocked`) and nothing is retried here.
  */
+// Each context says how a pinned request (core/request-policy.mjs, rule 7) is kept to public addresses:
+//   pin 'option'  (default) the request carries the pin and the browser enforces it;
+//   pin 'browser' the source page's own context, where the browser applies the page's own limits;
+//   pin 'none'    this browser cannot enforce it here, so pinned requests are not made in this context.
 export function createTransport(contexts) {
   const working = new Map();
-  async function attempt(url, run) {
+  async function attempt(url, policy, run) {
     const origin = new URL(url).origin;
-    for (let index = working.get(origin) ?? 0; ; index += 1) {
+    const pinned = Boolean(policy?.addressSpace);
+    const usable = (index) => !(pinned && contexts[index].pin === 'none');
+    const from = (index) => { for (let at = index; at < contexts.length; at += 1) if (usable(at)) return at; return -1; };
+    let index = from(working.get(origin) ?? 0);
+    if (index < 0) index = from(0);
+    if (index < 0) throw transferError('refused', { reason: 'unpinnable' });
+    for (;;) {
+      const own = contexts[index].pin === 'browser' && pinned ? { ...policy, addressSpace: undefined } : policy;
       try {
-        const result = await run(contexts[index].fetch);
+        const result = await run(contexts[index].fetch, own);
         working.set(origin, index);
         return { ...result, context: contexts[index].name };
       } catch (error) {
-        const next = (turnedAway(error) || error.kind === 'network') && index + 1 < contexts.length;
-        if (next) continue;
+        const next = turnedAway(error) || error.kind === 'network' ? from(index + 1) : -1;
+        if (next >= 0) { index = next; continue; }
         if (turnedAway(error)) error.blocked = true;
         throw error;
       }
@@ -151,8 +163,8 @@ export function createTransport(contexts) {
   }
   /** The whole text of a small resource (a playlist), through the same ladder. */
   async function readText({ url, policy, signal, maxBytes = MAX_MANIFEST_BYTES }) {
-    return attempt(url, async (fetch) => {
-      const opened = await openUnit({ fetch, unit: url, policy, signal, maxBytes });
+    return attempt(url, policy, async (fetch, own) => {
+      const opened = await openUnit({ fetch, unit: url, policy: own, signal, maxBytes });
       const parts = [];
       let size = 0;
       for await (const chunk of opened.chunks) { parts.push(chunk); size += chunk.byteLength; }
@@ -164,8 +176,8 @@ export function createTransport(contexts) {
   }
   return {
     readText,
-    openUnit: (options) => attempt(typeof options.unit === 'string' ? options.unit : options.unit.url, (fetch) => openUnit({ ...options, fetch })),
-    probeFile: (options) => attempt(options.url, (fetch) => probeFile({ ...options, fetch })),
+    openUnit: (options) => attempt(typeof options.unit === 'string' ? options.unit : options.unit.url, options.policy, (fetch, policy) => openUnit({ ...options, policy, fetch })),
+    probeFile: (options) => attempt(options.url, options.policy, (fetch, policy) => probeFile({ ...options, policy, fetch })),
     contextFor: (url) => contexts[working.get(new URL(url).origin) ?? 0].name,
   };
 }

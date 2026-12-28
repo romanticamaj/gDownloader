@@ -1,5 +1,6 @@
 // Small, bounded reads from the network. Every request here carries a policy from
 // core/request-policy.mjs: whether it may be made, with or without the user's session.
+import { requestInit } from '../core/request-policy.mjs';
 import { sniffManifest } from '../core/sniff.mjs';
 
 const HEAD_BYTES = 65536;
@@ -11,7 +12,7 @@ async function readUpTo(fetch, url, limit, ranged, policy) {
   const control = new AbortController();
   const timer = setTimeout(() => control.abort(), CHECK_MS);
   try {
-    const response = await fetch(url, { credentials: policy.credentials, redirect: policy.redirect, cache: 'no-store', signal: control.signal, headers: ranged ? { Range: `bytes=0-${limit - 1}` } : {} });
+    const response = await fetch(url, { ...requestInit(policy), signal: control.signal, headers: ranged ? { Range: `bytes=0-${limit - 1}` } : {} });
     if (!response.ok || !response.body) return null;
     const reader = response.body.getReader();
     const chunks = [];
@@ -58,7 +59,7 @@ export async function sizeOf(fetch, resource, policy) {
   const control = new AbortController();
   const timer = setTimeout(() => control.abort(), CHECK_MS);
   try {
-    const ask = (headers) => fetch(resource, { credentials: policy.credentials, redirect: policy.redirect, cache: 'no-store', signal: control.signal, headers });
+    const ask = (headers) => fetch(resource, { ...requestInit(policy), signal: control.signal, headers });
     let response = await ask({ Range: 'bytes=0-0' });
     if (!response.ok) return null;
     const total = /\/(\d+)\s*$/.exec(response.headers.get('content-range') ?? '')?.[1];
