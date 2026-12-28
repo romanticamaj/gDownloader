@@ -16,6 +16,8 @@
 | [Naming](naming.md) | Working name and known collisions |
 | [Download tools research](research/2026-11-17-download-tools.zh-TW.md) | Primary-source comparison of existing tools |
 | [Browser HLS case](case-studies/001-browser-hls.md) | Sanitized evidence and failure lessons |
+| [Extension design, 2026-12-26](plans/2026-12-26-extension-design.md) | Adopted inventory, four product priorities, architecture, gates and task list |
+| [Zero-bundler decision](decisions/0003-zero-bundler-extension.md) | Accepted: native ES modules, pure core, no bundler |
 | [Site survey](testing/site-survey.md) | Manual page-detection checklist and observations on public demo pages |
 | [Online samples](testing/online-samples.md) | Reference downloader runs against public test streams |
 | [Token-path HLS case](case-studies/002-token-path-hls.md) | Sanitized four-hour download, two prototype fixes and derived requirements |
