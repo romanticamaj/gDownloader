@@ -2,7 +2,7 @@
 // one that asks through the source page (page-fetch.mjs). Every request carries a policy
 // from core/request-policy.mjs, and nothing is handed on for storing until the answer
 // has been checked against what was asked.
-import { MAX_SEGMENT_BYTES } from '../core/constants.mjs';
+import { MAX_MANIFEST_BYTES, MAX_SEGMENT_BYTES } from '../core/constants.mjs';
 import { checkPartial, describeProbe, validatorOf } from '../core/transfer.mjs';
 
 const IDLE_MS = 30000;
@@ -63,10 +63,11 @@ export async function probeFile({ fetch, url, policy, signal }) {
 /**
  * Open one unit: an address (a whole resource) or { url, offset, length } (part of a file).
  * ifRange: the validator the earlier parts were fetched under. total: the file size learned earlier.
+ * maxBytes: the most a whole resource may hold (a part of a stream by default; a whole file when asked).
  * Returns { chunks, expectedBytes, validator }; `chunks` yields the bytes and throws a typed
  * error if the body is cut, stalls, or runs past what was asked for.
  */
-export async function openUnit({ fetch, unit, policy, signal, ifRange = null, total = null, idleMs = IDLE_MS }) {
+export async function openUnit({ fetch, unit, policy, signal, ifRange = null, total = null, idleMs = IDLE_MS, maxBytes = MAX_SEGMENT_BYTES }) {
   const ranged = typeof unit !== 'string';
   const url = ranged ? unit.url : unit;
   const headers = ranged ? { Range: `bytes=${unit.offset}-${unit.offset + unit.length - 1}`, ...(ifRange ? { 'If-Range': ifRange } : {}) } : {};
@@ -86,10 +87,10 @@ export async function openUnit({ fetch, unit, policy, signal, ifRange = null, to
   } else {
     if (response.status !== 200) throw refuse(transferError('invalid', { status: response.status }));
     expectedBytes = /^\d+$/.test(facts.contentLength ?? '') ? Number(facts.contentLength) : null;
-    if (expectedBytes !== null && expectedBytes > MAX_SEGMENT_BYTES) throw refuse(transferError('too-large'));
+    if (expectedBytes !== null && expectedBytes > maxBytes) throw refuse(transferError('too-large'));
   }
   if (!response.body) throw refuse(transferError('network'));
-  const limit = expectedBytes ?? MAX_SEGMENT_BYTES;
+  const limit = expectedBytes ?? maxBytes;
 
   async function* chunks() {
     const reader = response.body.getReader();
@@ -148,7 +149,21 @@ export function createTransport(contexts) {
       }
     }
   }
+  /** The whole text of a small resource (a playlist), through the same ladder. */
+  async function readText({ url, policy, signal, maxBytes = MAX_MANIFEST_BYTES }) {
+    return attempt(url, async (fetch) => {
+      const opened = await openUnit({ fetch, unit: url, policy, signal, maxBytes });
+      const parts = [];
+      let size = 0;
+      for await (const chunk of opened.chunks) { parts.push(chunk); size += chunk.byteLength; }
+      const bytes = new Uint8Array(size);
+      let at = 0;
+      for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
+      return { text: new TextDecoder().decode(bytes) };
+    });
+  }
   return {
+    readText,
     openUnit: (options) => attempt(typeof options.unit === 'string' ? options.unit : options.unit.url, (fetch) => openUnit({ ...options, fetch })),
     probeFile: (options) => attempt(options.url, (fetch) => probeFile({ ...options, fetch })),
     contextFor: (url) => contexts[working.get(new URL(url).origin) ?? 0].name,

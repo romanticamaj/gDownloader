@@ -64,3 +64,21 @@ test('what only the page says it loaded is not followed into the local network',
   assert.equal(requestPolicy('http://192.168.1.9/a.m3u8', { namedBy: 'http://192.168.1.2/watch', observed: true, witness: 'page' }).allowed, true, 'a page on the local network may point at its neighbours');
   assert.equal(requestPolicy('http://192.168.1.1/a.m3u8', { namedBy: page, observed: true }).allowed, true, 'the browser itself saw this one answered, with access the user gave');
 });
+
+test('once the user has asked for a download, what its playlist names may be fetched from other origins, without the session', () => {
+  const manifest = 'https://api.example/v/master.m3u8';
+  const withSession = { allowed: true, credentials: 'include', redirect: 'error' };
+  const download = { namedBy: manifest, parent: withSession, intent: 'download' };
+  assert.deepEqual(requestPolicy('https://cdn.example/v/seg-1.ts', download), { allowed: true, credentials: 'omit', redirect: 'error' });
+  assert.deepEqual(requestPolicy('https://api.example/v/seg-1.ts', download), withSession, 'the playlist\'s own origin keeps what the playlist was read with');
+  assert.deepEqual(requestPolicy('https://cdn.example/v/seg-1.ts', { namedBy: manifest, parent: withSession }), { allowed: false, reason: 'unobserved' }, 'merely looking does not get this');
+  for (const target of ['http://192.168.1.1/seg-1.ts', 'http://localhost/seg-1.ts', 'http://[::1]/seg-1.ts']) assert.deepEqual(requestPolicy(target, download), { allowed: false, reason: 'private-network' }, target);
+  assert.equal(requestPolicy('http://192.168.1.9/seg-1.ts', { namedBy: 'http://192.168.1.2/v.m3u8', parent: withSession, intent: 'download' }).allowed, true, 'a playlist on the local network may name its neighbours');
+  assert.deepEqual(requestPolicy('file:///etc/passwd', download), { allowed: false, reason: 'scheme' });
+  // The video the user pointed at: its own address may be fetched even if nobody saw it load, never with the session of another origin.
+  const page = 'https://site.example/watch';
+  assert.deepEqual(requestPolicy('https://cdn.example/v.mp4', { namedBy: page, intent: 'download' }), { allowed: true, credentials: 'omit', redirect: 'error' });
+  assert.deepEqual(requestPolicy('https://site.example/v.mp4', { namedBy: page, intent: 'download' }), { allowed: true, credentials: 'include', redirect: 'error' });
+  assert.deepEqual(requestPolicy('http://10.0.0.8/cam.mp4', { namedBy: page, intent: 'download' }), { allowed: false, reason: 'private-network' });
+  assert.deepEqual(requestPolicy('https://cdn.example/v.mp4', { intent: 'download' }), { allowed: false, reason: 'unobserved' }, 'an address that came from nowhere is not fetched');
+});

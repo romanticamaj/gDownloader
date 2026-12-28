@@ -134,3 +134,28 @@ test('a checkpoint that cannot be written is reported, and the earlier checkpoin
   await stage.checkpoint();
   assert.equal(root.state.openWriters, 0);
 });
+
+test('starting over on request clears the parts even when the plan looks the same', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  await stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  await stage.begin({ epoch: 2, planKey: 'plan-a', reset: true });
+  assert.deepEqual(stage.committed(), {});
+  assert.deepEqual((await (await openStage(root, 'job-1')).reconcile()), { kept: 0, dropped: [], orphans: 0 });
+});
+
+test('a small note kept beside the parts survives reopening and reconciling, and goes when the stage is cleared for another plan', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  assert.equal(await stage.getNote('layout'), null);
+  await stage.putNote('layout', { type: 'hls', tracks: [{ kind: 'muxed', units: 3 }] });
+  await stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  await stage.checkpoint();
+  const again = await openStage(root, 'job-1');
+  assert.deepEqual(await again.reconcile(), { kept: 1, dropped: [], orphans: 0 }, 'the note is not mistaken for a leftover');
+  assert.deepEqual(await again.getNote('layout'), { type: 'hls', tracks: [{ kind: 'muxed', units: 3 }] });
+  await assert.rejects(() => again.putNote('../x', {}), /note/);
+  await assert.rejects(() => again.putNote('big', { text: 'x'.repeat(2 * 1024 * 1024) }), /note/);
+  await again.begin({ epoch: 2, planKey: 'plan-b' });
+  assert.equal(await again.getNote('layout'), null);
+});

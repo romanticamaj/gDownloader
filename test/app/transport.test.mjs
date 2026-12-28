@@ -173,3 +173,24 @@ test('through a page on another origin the range header is hidden: the length st
   assert.deepEqual(await probeFile({ fetch: hiding(noRanges), url: 'https://cdn.example/v.mp4', policy: ALLOW }), { total: 9000, ranged: false, validator: null, type: null });
   assert.equal(noRanges.calls.length, 1);
 });
+
+test('a whole file from a server without ranges may be as large as the caller allows', async () => {
+  const announce = String(80 * 1024 * 1024);
+  const big = () => server(10, { behave: () => ({ contentLength: announce }) });
+  assert.equal((await failure(openUnit({ fetch: big().fetch, unit: 'https://a.example/v.mp4', policy: ALLOW }))).kind, 'too-large', 'a part of a stream is capped');
+  const opened = await openUnit({ fetch: big().fetch, unit: 'https://a.example/v.mp4', policy: ALLOW, maxBytes: 4 * 2 ** 30 });
+  assert.equal(opened.expectedBytes, 80 * 1024 * 1024);
+  const unknown = await openUnit({ fetch: server(5000, { behave: () => ({ contentLength: false }) }).fetch, unit: 'https://a.example/v.mp4', policy: ALLOW, maxBytes: 3000 });
+  assert.equal((await failure(drain(unknown))).kind, 'too-large');
+});
+
+test('a playlist\'s text is read through the same ladder, whole, and bounded', async () => {
+  const text = '#EXTM3U\n#EXTINF:4,\nseg-1.ts\n#EXT-X-ENDLIST\n';
+  const serve = (body, extra = {}) => { const data = new TextEncoder().encode(body); return async (url, init) => ({ ok: true, status: 200, headers: new Headers({ 'content-length': String(data.length) }), body: new ReadableStream({ start(c) { c.enqueue(data); c.close(); } }), ...extra }); };
+  const refusedDirect = server(10, { behave: () => ({ status: 403 }) });
+  const transport = createTransport([{ name: 'extension', fetch: refusedDirect.fetch }, { name: 'page', fetch: serve(text) }]);
+  assert.deepEqual(await transport.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW }), { text, context: 'page' });
+  const huge = createTransport([{ name: 'extension', fetch: serve('#EXTM3U\n' + 'x'.repeat(5000)) }]);
+  assert.equal((await failure(huge.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW, maxBytes: 1000 }))).kind, 'too-large');
+  assert.equal((await failure(transport.readText({ url: 'https://cdn.example/v.m3u8', policy: { allowed: false, reason: 'scheme' } }))).kind, 'refused');
+});

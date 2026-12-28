@@ -11,7 +11,7 @@ class FakeFile {
 }
 
 export function fakeDirectory({ quota = Infinity } = {}) {
-  const state = { used: 0, quota, openWriters: 0, writes: 0, failNextClose: false };
+  const state = { used: 0, quota, openWriters: 0, writes: 0, failNextClose: false, onWrite: null };
   const make = (name) => {
     const entries = new Map();
     const dir = {
@@ -58,6 +58,7 @@ export function fakeDirectory({ quota = Infinity } = {}) {
         return {
           async write(chunk) {
             if (!open) throw new TypeError('closed');
+            if (state.onWrite) await state.onWrite(chunk);
             const bytes = chunk instanceof Uint8Array ? chunk.slice() : new Uint8Array(chunk);
             if (state.used + size + bytes.length - handle.bytes.length > state.quota) { done(); throw new DOMException('quota', 'QuotaExceededError'); }
             pending.push(bytes); size += bytes.length; state.writes += 1;

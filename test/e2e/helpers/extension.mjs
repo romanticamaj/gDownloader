@@ -16,7 +16,7 @@ export const MOCK_HOSTS = ['http://127.0.0.1/*', 'http://localhost/*'];
 // the extension does once a site is allowed, `hosts` loads a copy whose manifest already
 // holds those host permissions. The prompt itself is on the owner's manual checklist.
 // `without` drops install-time permissions from the copy, to measure what the browser does when one is absent.
-function patched({ hosts, without }) {
+export function patched({ hosts, without }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-ext-'));
   fs.cpSync(extensionDir, dir, { recursive: true });
   const file = path.join(dir, 'manifest.json');
@@ -27,11 +27,13 @@ function patched({ hosts, without }) {
   return dir;
 }
 
-export async function launchExtension({ profile, downloadsPath, hosts, without } = {}) {
+// `dir` loads an already prepared copy: the extension's id comes from its path, so a test that restarts the
+// browser and expects to find its storage again must load the same directory both times.
+export async function launchExtension({ profile, downloadsPath, hosts, without, dir } = {}) {
   const ownsProfile = !profile;
   const userDataDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-profile-'));
-  const copied = Boolean(hosts || without);
-  const loaded = copied ? patched({ hosts, without }) : extensionDir;
+  const copied = !dir && Boolean(hosts || without);
+  const loaded = dir ?? (copied ? patched({ hosts, without }) : extensionDir);
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium', headless: !process.env.GD_HEADED, acceptDownloads: true, downloadsPath,
     args: [`--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`],

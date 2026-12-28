@@ -24,6 +24,9 @@ export async function startSite() {
     const entry = { method: request.method, path: url.pathname, query: url.search, range: request.headers.range || null,
       cookie: request.headers.cookie || null, referer: request.headers.referer || null, origin: request.headers.origin || null, status: 0, bytes: 0 };
     requests.push(entry);
+    // When the request arrived and when its connection ended, for counting what overlapped.
+    entry.at = performance.now(); entry.end = null;
+    response.on('close', () => { entry.end = performance.now(); });
     const finish = (status, headers = {}, body = '') => { entry.status = status; entry.bytes = Buffer.byteLength(body); response.writeHead(status, headers); response.end(body); };
     response.setHeader('Access-Control-Allow-Origin', request.headers.origin || '*');
     response.setHeader('Access-Control-Allow-Credentials', 'true');

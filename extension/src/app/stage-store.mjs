@@ -4,6 +4,8 @@
 // stage/<job>/index.json     the checkpoint: which units are complete, and how large
 // stage/<job>/t<track>/<n>   one file per unit
 //
+// stage/<job>/note-<name>.json  small facts kept with the parts (e.g. the layout needed to assemble)
+//
 // A unit counts only when its file is closed AND the checkpoint names it with the
 // same size. Anything else found on disk after a restart is removed, not trusted.
 import { MAX_SEGMENTS } from '../core/constants.mjs';
@@ -11,6 +13,8 @@ import { MAX_SEGMENTS } from '../core/constants.mjs';
 const VERSION = 1;
 const CHECKPOINT_EVERY = 16;
 const MAX_TRACKS = 16;
+const MAX_NOTE_BYTES = 1024 * 1024;
+const NOTE = /^note-[a-z]{1,24}\.json$/;
 
 export function stageError(kind, message) {
   const error = new Error(message);
@@ -68,7 +72,9 @@ export async function openStage(root, jobId) {
   }
 
   async function clearUnits() {
-    for await (const name of dir.keys()) if (/^t\d+$/.test(name)) await dir.removeEntry(name, { recursive: true });
+    const names = [];
+    for await (const name of dir.keys()) names.push(name);
+    for (const name of names) if (/^t\d+$/.test(name) || NOTE.test(name)) await dir.removeEntry(name, { recursive: true });
     units = new Map();
   }
 
@@ -81,7 +87,7 @@ export async function openStage(root, jobId) {
     for await (const name of dir.keys()) names.push(name);
     for (const name of names) {
       const match = /^t(\d+)$/.exec(name);
-      if (!match) { if (name !== 'index.json') { await dir.removeEntry(name, { recursive: true }); orphans += 1; } continue; }
+      if (!match) { if (name !== 'index.json' && !NOTE.test(name)) { await dir.removeEntry(name, { recursive: true }); orphans += 1; } continue; }
       const track = Number(match[1]);
       const sizes = units.get(track) ?? new Map();
       const folder = await dir.getDirectoryHandle(name);
@@ -115,11 +121,11 @@ export async function openStage(root, jobId) {
     reconcile,
     checkpoint,
 
-    /** A new start of the job. Writers of earlier starts can no longer commit. A different plan discards what was staged. */
-    async begin({ epoch, planKey }) {
+    /** A new start of the job. Writers of earlier starts can no longer commit. A different plan, or `reset`, discards what was staged. */
+    async begin({ epoch, planKey, reset = false }) {
       if (!wholeNumber(epoch, Number.MAX_SAFE_INTEGER) || epoch <= meta.epoch) throw new Error(`The stage epoch must increase (${meta.epoch} -> ${epoch})`);
       if (!verified) await reconcile();
-      if (meta.planKey !== null && meta.planKey !== planKey) await clearUnits();
+      if (reset || (meta.planKey !== null && meta.planKey !== planKey)) await clearUnits();
       meta = { epoch, planKey };
       await checkpoint();
     },
@@ -156,6 +162,17 @@ export async function openStage(root, jobId) {
       sinceCheckpoint += 1;
       if (save && sinceCheckpoint >= CHECKPOINT_EVERY) await checkpoint();
       return { bytes: total };
+    },
+
+    async putNote(name, value) {
+      const body = new TextEncoder().encode(JSON.stringify(value));
+      if (!NOTE.test(`note-${name}.json`) || body.length > MAX_NOTE_BYTES) throw new Error('Invalid note');
+      const writable = await (await dir.getFileHandle(`note-${name}.json`, { create: true })).createWritable();
+      try { await writable.write(body); await writable.close(); } catch (error) { await writable.abort().catch(() => {}); throw error; }
+    },
+    async getNote(name) {
+      if (!NOTE.test(`note-${name}.json`)) throw new Error('Invalid note');
+      try { return JSON.parse(await (await (await dir.getFileHandle(`note-${name}.json`)).getFile()).text()); } catch { return null; }
     },
 
     /** The staged bytes of one unit, as a file that can be sliced or streamed. */

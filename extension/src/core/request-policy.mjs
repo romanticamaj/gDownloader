@@ -11,6 +11,10 @@
 //      address, and then without the session.
 //   5. When the only witness of that load is the page itself, an address that is
 //      literally on the local network is refused unless the page is too.
+//   6. Once the user has asked for a download, the video's own address and the parts
+//      its playlist names may be fetched from other origins too, without the session,
+//      except that a page or playlist on the public web cannot send a request to a
+//      literally local address. The address must still have come from somewhere.
 // Rule 4 is what keeps a page from aiming requests at the local network: host names
 // are not inspected for that, because a name says nothing reliable about where it resolves.
 
@@ -30,14 +34,17 @@ function webUrl(value) {
  * namedBy: the page or playlist the address came from. observed: the browser was seen
  * loading this exact address. parent: the policy the naming playlist was read under.
  * witness: 'page' when only the page's own list of loads says so, not the browser.
+ * intent: 'download' when the user has asked for the download this address is part of.
  */
-export function requestPolicy(target, { namedBy, observed = false, parent = null, witness = 'browser' } = {}) {
+export function requestPolicy(target, { namedBy, observed = false, parent = null, witness = 'browser', intent = 'look' } = {}) {
   const url = webUrl(target);
   if (!url) return refuse('scheme');
   const by = webUrl(namedBy);
   if (by && by.origin === url.origin) return allow(parent ? parent.credentials : 'include');
+  const local = isPrivateHost(url.hostname) && !(by && isPrivateHost(by.hostname));
+  if (intent === 'download' && by && (!parent || parent.allowed)) return local ? refuse('private-network') : allow('omit');
   if (!observed) return refuse('unobserved');
-  if (witness === 'page' && isPrivateHost(url.hostname) && !(by && isPrivateHost(by.hostname))) return refuse('private-network');
+  if (witness === 'page' && local) return refuse('private-network');
   return allow('omit');
 }
 
