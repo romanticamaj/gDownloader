@@ -58,9 +58,17 @@ export async function sizeOf(fetch, resource, policy) {
   const control = new AbortController();
   const timer = setTimeout(() => control.abort(), CHECK_MS);
   try {
-    const response = await fetch(resource, { credentials: policy.credentials, redirect: policy.redirect, cache: 'no-store', signal: control.signal, headers: { Range: 'bytes=0-0' } });
+    const ask = (headers) => fetch(resource, { credentials: policy.credentials, redirect: policy.redirect, cache: 'no-store', signal: control.signal, headers });
+    let response = await ask({ Range: 'bytes=0-0' });
     if (!response.ok) return null;
     const total = /\/(\d+)\s*$/.exec(response.headers.get('content-range') ?? '')?.[1];
+    // Asked through a page on another origin, the answer says "partial" but not of how much:
+    // the length of the whole file is on a second answer, whose body is let go at once.
+    if (response.limitedHeaders && response.status === 206 && total === undefined) {
+      await response.body?.cancel().catch(() => {});
+      response = await ask({});
+      if (response.status !== 200) { await response.body?.cancel().catch(() => {}); return null; }
+    }
     const length = response.status === 200 ? response.headers.get('content-length') : null;
     await response.body?.cancel().catch(() => {});
     const bytes = Number(total ?? length ?? NaN);

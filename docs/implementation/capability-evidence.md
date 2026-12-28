@@ -7,7 +7,7 @@ is not installed-browser evidence; only the records below are.
 | Gate | Question | State |
 |---|---|---|
 | **G-detect** | Does the content script plus network observation tie the right manifest to the right video? (was G01) | **pass, with a chooser where the page gives no way to tell** (below) |
-| G-transport | Do extension-page and page-context requests work on sites that need a session or an origin check? (was G02) | unrun |
+| **G-transport** | Do extension-page and page-context requests work on sites that need a session or an origin check? (was G02) | **pass** (below) |
 | **G-stage** | OPFS staging, checkpoints and reconciliation after the downloads page closes (was G03) | **pass** (below) |
 | **G-mux** | In-browser container conversion at 2 GB+ without re-encoding | **pass** (below) |
 | G-transcode | Re-encoding with the browser's own encoders | unrun; not required for release |
@@ -60,15 +60,12 @@ they are merged with what the browser observed. Only entries the page could read
 that were answered 200 or 206 are reported (an entry also exists for a failed or opaque
 load), and an address on the local network that only the page vouches for is not read
 unless the page is on the local network itself. That mark (`witness: 'page'`) stays on
-the option through the describe step. Residual, not closed: the refusal looks at the
-written host, so a name that resolves to a public address for the page and to a local one
-for the extension would still receive one cookieless GET whose answer never returns to the
-page. Task 3.2 (transport) is to send page-vouched reads through the page's own context,
-where the browser's cross-origin and local-network checks apply; until then this is a
-known limit. Reading such a playlist from the
-extension is an ordinary cross-origin request: it works where the other origin allows
-any requester and fails where it allows only the site; the fallback for that (asking
-through the page) belongs to G-transport and is not built yet. Frames a page writes
+the option through the describe step. Since task 3.2 such an address is read through the
+page's own context (G-transport below), where the browser's cross-origin and
+local-network checks apply to the read as they do to the page, so a content network that
+answers the site alone is readable too (`test/e2e/site-access.e2e.mjs`); the refusal by
+written host remains as a second check. The extension's own request context is used only
+for addresses the browser itself reported or the page's markup named. Frames a page writes
 itself (`srcdoc`, `about:blank`, `blob:`) get the page script only with
 `matchOriginAsFallback`; without it the badge stayed empty in the same test.
 
@@ -79,6 +76,54 @@ address, and then without the session; no such read follows a redirect. Conseque
 accepted: a file or playlist on another origin that the page only names is listed
 without details until it plays; a playlist that needs the session on a third-party
 origin, or that answers with a redirect, is listed as unreadable rather than described.
+
+## G-transport — pass, 2026-12-29
+
+Measured by `test/e2e/transport.e2e.mjs` in Playwright's Chromium 161 on macOS arm64
+against the mock site (site on `127.0.0.1`, content network on `localhost`). "Extension"
+is a request from the downloads page; "page" is the same request relayed through the
+source page (`src/content/relay.js`, `src/app/page-fetch.mjs`).
+
+| Server behaviour | Extension context | Page context |
+|---|---|---|
+| Same site, needs the session cookie (`SameSite=Lax`) | let in; cookie sent, no referrer | let in; cookie and referrer sent |
+| Other origin, checks the referrer | **403**: the extension's request has no referrer | let in |
+| Other origin, answers the site's origin only | **403** with access to that host (no `Origin` is sent); unreadable without it (`Origin: chrome-extension://…`, refused by CORS) | let in |
+| Other origin, open | let in | let in |
+| No access to the site at all | open resources only; the session cookie does not travel (401) | not available |
+
+Further measurements:
+
+- **Ladder.** A referrer-checked file on a server exposing no headers was fetched as
+  7 ranges into the stage store: the extension asked once, got 403, and every later
+  request went through the page. The staged bytes equal the served file (SHA-256). Ten
+  requests in all, no preflight.
+- **What a page may see of another origin.** Status and `Content-Length`, but not
+  `Content-Range` or `ETag` unless the server exposes them. So for a range fetched this
+  way the proof is "206 and exactly the asked length", which is weaker than a matching
+  `Content-Range`; the file size takes a second request whose body is dropped. `Range`
+  alone needs no preflight; `Range` with `If-Range` does, and the mock (like most
+  servers) refuses it, so the relay sends no `If-Range` to another origin.
+- **Speed**, 24 MiB from a local server into the stage: extension about 170–380 MiB/s,
+  page about 140–200 MiB/s (bytes cross a message port as base64, at most four 256 KiB
+  pieces ahead of the consumer). Loopback figures: they show the relay is not the
+  bottleneck, nothing about real networks.
+- **Source page gone.** Navigating the source tab mid-transfer ends the transfer as
+  `source-gone` with part of the bytes received; the old document can no longer be asked,
+  the new one can; a closed tab cannot.
+- **Reach.** The page's own scripts see neither the relay nor a way to message it. The
+  relay refuses anything but a GET of an http(s) address with at most a simple `Range`
+  (unit-tested with the real script in `test/app/page-fetch.test.mjs`).
+
+Fallback for what neither context is let in to: the transport reports it once as
+blocked and does not retry.
+
+Limits: a redirecting download address is refused in both contexts (no redirect is
+followed; decided in the request policy). A session cookie for a *third* origin is never
+sent. With no site access, the page context needs `activeTab` from a toolbar click, which
+automation cannot perform: owner's manual list. A page whose Content-Security-Policy
+restricts `connect-src` may stop the relay's request; not measured. The relay needs the
+source page to stay open; reopening it is task 5.1.
 
 ## G-stage — pass, 2026-12-29
 

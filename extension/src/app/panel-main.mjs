@@ -4,6 +4,7 @@
 import { panelVideos } from '../core/panel-model.mjs';
 import { describeOption } from './describe.mjs';
 import { loadPrefs, resolveMode } from './prefs.mjs';
+import { pageFetch } from './page-fetch.mjs';
 import { resolveTab } from './resolve.mjs';
 import { unwatchSite, watchSite } from './site-access.mjs';
 import { renderPanel } from './view/panel.mjs';
@@ -77,7 +78,9 @@ async function lookAt(video, option) {
   looks.set(key, entry);
   looking += 1;
   try {
-    entry.result = await describeOption({ fetch: request, option, frameUrl: video.frameUrl, variant: variants.get(video.key) ?? null,
+    // A source only the page vouches for is read through that page, under the page's own limits.
+    const read = option.witness === 'page' ? pageFetch(chrome, { tabId: tab.id, documentId: video.documentId }) : request;
+    entry.result = await describeOption({ fetch: read, option, frameUrl: video.frameUrl, variant: variants.get(video.key) ?? null,
       element: { width: video.width || null, height: video.height || null, duration: video.duration } });
   } catch {
     entry.result = { variants: [], variant: null, details: {}, estimate: null, unsupported: 'unreadable', parts: null };

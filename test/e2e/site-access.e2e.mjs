@@ -56,13 +56,43 @@ test('with access to one site only, a playlist that site loads from another orig
     await new Promise((resolve) => setTimeout(resolve, 500));
     const seenByBrowser = await t.app.evaluate(async (id) => ((await chrome.storage.session.get(`observed:${id}`))[`observed:${id}`] ?? []).map((entry) => entry.url), tabId);
     assert.deepEqual(seenByBrowser, [], 'the browser reports nothing to the extension for an origin it was not allowed');
+    t.site.clearRequests();
     const panel = await t.panel(tabId);
     const card = panel.locator('.video').first();
     assert.equal(await card.getAttribute('data-state'), 'ready');
     assert.deepEqual(await card.locator('select option').allTextContents(), ['180p, 30 fps', '90p, 30 fps']);
     assert.equal(await card.locator('[data-estimate]').getAttribute('data-from'), 'probe');
-    const reads = t.site.requests.filter((entry) => entry.origin?.startsWith('chrome-extension://'));
-    assert.ok(reads.length > 0 && reads.every((entry) => entry.cookie === null), 'read across origins as the extension, without the session');
+    // The page is the only witness of that load, so the reads are made through the page, as the page, without the session.
+    const reads = t.site.requestsFor(/^\/m\/cdn\//).filter((entry) => entry.method === 'GET');
+    assert.ok(reads.length > 0);
+    assert.deepEqual([...new Set(reads.map((entry) => entry.origin))], [t.site.origin]);
+    assert.ok(reads.every((entry) => entry.cookie === null), 'no session to the other origin');
+    assert.deepEqual(t.ext.problems, []);
+  } finally { await t.close(); }
+});
+
+test('a content network that answers the site alone, and shows scripts no extra headers, is still read: through the page', { skip }, async () => {
+  const t = await setup(['http://127.0.0.1/*']);
+  try {
+    const cdn = t.mount('strict', 'hls-ts', { allowOrigin: t.site.origin, requireOrigin: t.site.origin, expose: false });
+    const far = cdn.url('master.m3u8', { host: t.site.otherOrigin });
+    t.site.page('watch', `${STYLE}${PLAYER}<video id="a" muted></video>`, { title: 'Strict network' });
+    const { page, tabId } = await t.visit('watch');
+    await page.evaluate(async (url) => { window.attach(document.getElementById('a')); await window.load(url); }, far);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    t.site.clearRequests();
+    const panel = await t.panel(tabId);
+    const card = panel.locator('.video').first();
+    assert.equal(await card.getAttribute('data-state'), 'ready');
+    assert.deepEqual(await card.locator('select option').allTextContents(), ['180p, 30 fps', '90p, 30 fps']);
+    const estimate = card.locator('[data-estimate]');
+    assert.ok(Number(await estimate.getAttribute('data-bytes')) > 0, 'a size is shown even though the server hides its range header');
+    const reads = t.site.requestsFor(/^\/m\/strict\//).filter((entry) => entry.method === 'GET');
+    assert.ok(reads.length > 0);
+    assert.deepEqual([...new Set(reads.map((entry) => entry.origin))], [t.site.origin], 'every read was made as the page, none as the extension');
+    assert.ok(reads.every((entry) => !entry.cookie), 'and none carried a session to the other origin');
+    assert.deepEqual([...new Set(reads.map((entry) => entry.status))].sort(), [200, 206]);
+    assert.equal(t.site.requests.filter((entry) => entry.method === 'OPTIONS').length, 0, 'nothing needed the server\'s leave first');
     assert.deepEqual(t.ext.problems, []);
   } finally { await t.close(); }
 });
@@ -99,7 +129,8 @@ test('the settings page shows which sites are watched, and a page told to stand 
 
     await t.app.bringToFront();
     await t.app.getByRole('link', { name: 'Settings' }).click();
-    assert.deepEqual(await t.app.locator('.sites li > span').allTextContents(), ['127.0.0.1', 'localhost']);
+    const listed = () => t.app.locator('.sites li > span').allTextContents();
+    assert.deepEqual(await eventually(listed, (names) => names.length === 2), ['127.0.0.1', 'localhost']);
     assert.equal(await t.app.getByRole('button', { name: 'Watch all sites' }).count(), 1, 'all sites is offered, not assumed');
     // In this test the two hosts are access the extension was loaded with, which Chrome will not remove: the refusal is said.
     await t.app.locator('.sites li', { hasText: 'localhost' }).getByRole('button', { name: 'Stop watching' }).click();

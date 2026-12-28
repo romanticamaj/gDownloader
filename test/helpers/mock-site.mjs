@@ -54,6 +54,13 @@ export async function startSite() {
     }
     if (o.queryToken && url.searchParams.get('sig') !== mount.token) return finish(403, {}, 'expired');
     if (o.requireCookie && !/session=ok/.test(request.headers.cookie || '')) return finish(401, {}, 'sign in');
+    // A server that answers one origin only: no permission header for anyone else, as a strict CDN does.
+    if (o.allowOrigin) {
+      if (request.headers.origin === o.allowOrigin) response.setHeader('Access-Control-Allow-Origin', o.allowOrigin); else { response.removeHeader('Access-Control-Allow-Origin'); response.removeHeader('Access-Control-Allow-Credentials'); }
+    }
+    if (o.requireOrigin && request.headers.origin !== o.requireOrigin) return finish(403, {}, 'origin');
+    // Most servers expose no extra headers to scripts on other origins, and allow no extra request headers.
+    if (o.expose === false) { response.removeHeader('Access-Control-Expose-Headers'); response.removeHeader('Access-Control-Allow-Headers'); }
     if (o.requireReferer && !(request.headers.referer || '').startsWith(o.requireReferer)) return finish(403, {}, 'referer');
     const name = rest.join('/');
     const fault = mount.faults.find((item) => item.times > 0 && item.match.test(name));

@@ -10,7 +10,7 @@ Changing a permission means changing four places together: `manifest.json`,
 | `storage` | Keep the queue, history and settings | No sync to any server |
 | `unlimitedStorage` | Staged video data is large and must not be evicted in the middle of a download | Does not grant access to anything outside the extension's own storage |
 | `activeTab` | Look for videos on the current tab when you open the panel | No access to other tabs or to later visits |
-| `scripting` | Run the detection script in a tab you invoked the extension on, or on a site you enabled | Nothing runs on sites you have not enabled |
+| `scripting` | Run the detection script in a tab you invoked the extension on, or on a site you enabled; during a download, put a small relay in the page the video came from so a request can be made the way that page makes it | Nothing runs on sites you have not enabled. The relay answers only this extension's own pages, performs plain reads of web addresses, and never follows a redirect |
 | `webRequest` | Notice which video manifests a page loads. Observation only, and only on sites you enabled | Requests are never blocked, changed or redirected |
 
 No site access is requested at install.
@@ -27,7 +27,8 @@ No site access is requested at install.
 
 Access to one site covers that site's own pages and addresses. A video whose playlist
 is served from another address (a content network) is still found, because the page
-itself lists what it loaded, and is read with an ordinary cross-origin request that
-carries no cookies. Access is given up per site in settings; "all sites" is given up
+itself lists what it loaded, and is read through that page: the request is made as the
+page would make it, without cookies for the other address, and the browser applies the
+same limits to it that it applies to the page. Access is given up per site in settings; "all sites" is given up
 as a whole. When access is taken away, the extension forgets what it had noted about
 that site's open tabs and tells the scripts in them to stop.

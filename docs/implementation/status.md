@@ -37,7 +37,7 @@ current progress.
 | 2.3 page list, badge, on-video button | **done** | 2.2, 1.4 | See evidence below |
 | 2.4 per-site permission flow | **done** | 2.1 | See evidence below |
 | 3.1 stage store and job store | **done** | 0.3, 1.3 | See evidence below |
-| 3.2 transport | pending | 3.1 | None. Carries a review follow-up: reads of addresses only the page vouches for go through the page's context ([capability evidence](capability-evidence.md), G-detect) |
+| 3.2 transport | **done** | 3.1 | See evidence below |
 | 3.3 multi-job engine | pending | 3.2 | None |
 | 3.4 assembly and container conversion | pending | G-mux, 3.1 | None |
 | 3.5 destinations and receipts | pending | 3.4 | None |
@@ -198,6 +198,17 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Proved in the browser: parts and checkpoint survive closing the page and restarting the browser; unfinished, uncheckpointed, cut and missing parts are found and removed; kept parts read back byte for byte; a stale writer is refused; a job stored as running returns to the queue; running out of room is reported as `quota` without losing earlier parts (on a copy without `unlimitedStorage`); one page at a time holds the engine lock.
 - Limits: no per-part hash; a full disk under `unlimitedStorage` not staged; nothing here downloads yet — the engine that uses these stores is 3.2–3.3, and the Download button stays disabled.
 - Next ready: 3.2 transport (G-transport), including the page-context read for addresses only the page vouches for.
+
+### 3.2 transport — 2026-12-29
+
+- Requirements / tests: RESUME-01 (valid continuation only), SEC-01; E11 at the level of one request, the relay part of E19; gate G-transport (record in capability-evidence).
+- Paths: `extension/src/core/transfer.mjs` (range planning, validators, what a partial answer must look like), `extension/src/app/transport.mjs` (open one unit, typed failures, idle timeout, the ladder of contexts), `extension/src/app/page-fetch.mjs` and `extension/src/content/relay.js` (a fetch made through the source page, with flow control), `extension/src/app/read.mjs`, `resolve.mjs`, `panel-main.mjs` (addresses only the page vouches for are read through the page); mock site options `allowOrigin`, `requireOrigin`, `expose`; tests `test/core/transfer.test.mjs`, `test/app/transport.test.mjs`, `test/app/page-fetch.test.mjs`, `test/app/read.test.mjs`, `test/e2e/transport.e2e.mjs`, additions to `test/e2e/site-access.e2e.mjs` and `test/app/observer.test.mjs`.
+- RED: transfer 4/4, transport 6/6 and relay 6/6 failing against stubs; then the hidden-header cases (3) and page-context reads (2) failing against the first implementation. The mock-site option first failed on a missing import (not counted), then on the assertion. In the browser, the strict-network test fails (`needs-playback`) with page routing switched off.
+- GREEN: `npm test` 238 pass; `npm run test:e2e` 33 pass, twice in a row (Chromium 161, macOS arm64); `npm run check:ext` PASS (65 files); `python3 scripts/check_repository.py` PASS. One read test (long playlist with a hidden range header) passed at once: the existing code already handled it.
+- Measured, and it changed the design: a page sees neither `Content-Range` nor `ETag` of another origin, and `If-Range` there needs a preflight most servers refuse. The transport therefore accepts "206 with exactly the asked length" in that one situation and gets the file size from a second request.
+- Review follow-up closed: addresses only the page vouches for are now read through the page's context (resolver and describe step), not by the extension.
+- Limits: redirects are never followed; no third-origin session; page context without site access needs a real toolbar click (manual list); `connect-src` policies not measured; nothing here retries or resumes — that is the engine (3.3), which is also where E11's "only a valid continuation appends" is proved end to end.
+- Next ready: 3.3 multi-job engine.
 
 ## Reference experiments
 

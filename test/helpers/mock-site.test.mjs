@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { hasFfmpeg, mediaFixtures, probe } from './media-fixtures.mjs';
 import { startSite } from './mock-site.mjs';
@@ -70,4 +71,21 @@ test('signatures expire wherever they sit, sessions and referers are checked, fa
     const swapped = Buffer.from(await (await fetch(flaky.url('seg-000.ts'))).arrayBuffer());
     assert.notDeepEqual(swapped, fs.readFileSync(path.join(dir, 'seg-000.ts')));
   } finally { await site.close(); }
+});
+
+test('a mount can answer only one origin, and can demand that origin on the request', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-mock-'));
+  fs.writeFileSync(path.join(dir, 'a.bin'), Buffer.alloc(100, 1));
+  const site = await startSite();
+  try {
+    const strict = site.mount('strict', dir, { allowOrigin: 'https://site.example', requireOrigin: 'https://site.example' });
+    const from = (origin) => fetch(strict.url('a.bin'), { headers: origin ? { Origin: origin } : {} });
+    const friend = await from('https://site.example');
+    assert.deepEqual([friend.status, friend.headers.get('access-control-allow-origin')], [200, 'https://site.example']);
+    const stranger = await from('chrome-extension://abc');
+    assert.deepEqual([stranger.status, stranger.headers.get('access-control-allow-origin')], [403, null]);
+    assert.equal((await from(null)).status, 403);
+    const open = site.mount('open', dir);
+    assert.equal((await fetch(open.url('a.bin'), { headers: { Origin: 'https://x.example' } })).headers.get('access-control-allow-origin'), 'https://x.example');
+  } finally { await site.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

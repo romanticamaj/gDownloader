@@ -113,7 +113,13 @@ test('a playlist the page loaded from another origin is found through the page\'
   const chrome = { ...fakeChrome(), scripting: scripting([blobVideo], { resources: [{ url: 'https://cdn.example/far.m3u8', type: 'fetch', time: 5, status: 200 }, { url: 'https://cdn.example/seg-1.ts', type: 'fetch', time: 6, status: 200 },
     { url: 'http://192.168.0.1/cam.m3u8', type: 'fetch', time: 7, status: 200 }, { url: 'https://cdn.example/tried.m3u8', type: 'fetch', time: 8, status: 0 }] }) };
   const { fetch, calls } = fakeFetch({ 'https://cdn.example/far.m3u8': MEDIA, 'http://192.168.0.1/cam.m3u8': MEDIA, 'https://cdn.example/tried.m3u8': MEDIA });
-  const result = await resolveTab({ chrome, fetch }, 5);
+  // What only the page vouches for is asked through that page, so the browser applies the page's own limits to it.
+  const own = fakeFetch({});
+  const asked = [];
+  const result = await resolveTab({ chrome, fetch: own.fetch, viaPage: (documentId) => { asked.push(documentId); return fetch; } }, 5);
+  assert.deepEqual(own.calls, [], 'the extension itself requested nothing');
+  assert.equal(new Set(asked).size, 1);
+  assert.equal(typeof asked[0], 'string');
   assert.deepEqual(result.videos.map((video) => [video.state, video.options.map((item) => [item.url, item.kind, item.evidence])]), [['ready', [['https://cdn.example/far.m3u8', 'hls', 'observed']]]],
     'an address on the local network and a load that was only attempted are not looked at');
   assert.deepEqual(calls.map((call) => [call.url, call.credentials, call.redirect]), [['https://cdn.example/far.m3u8', 'omit', 'error']]);
