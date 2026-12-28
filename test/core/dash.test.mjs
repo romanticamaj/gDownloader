@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dashTracks } from '../../extension/src/core/dash.mjs';
+import { dashTracks, dashVariants } from '../../extension/src/core/dash.mjs';
 
 const reason = (fn) => { try { fn(); } catch (error) { return error.reason; } return 'no error'; };
 
@@ -110,4 +110,12 @@ test('unterminated comments, instructions and CDATA are refused in linear time',
     assert.ok(Date.now() - started < 1500, `${open} took ${Date.now() - started} ms`);
   }
   assert.equal(reason(() => dashTracks('<MPD>' + '<a>'.repeat(5000), 'https://cdn.example/m.mpd')), 'template', 'absurd nesting is refused');
+});
+
+test('the video choices of a manifest can be listed without planning any of them', () => {
+  const xml = mpd('<AdaptationSet mimeType="video/mp4" frameRate="30000/1001"><Representation id="a" bandwidth="1000" width="1280" height="720"/><Representation id="b" bandwidth="300" width="640" height="360" frameRate="25"/><Representation id="c" bandwidth="1"/></AdaptationSet>' +
+    '<AdaptationSet mimeType="audio/mp4"><Representation id="x" bandwidth="96"/></AdaptationSet>');
+  assert.deepEqual(dashVariants(xml), [{ height: 720, width: 1280, frameRate: 29.97, bandwidth: 1000 }, { height: 360, width: 640, frameRate: 25, bandwidth: 300 }, { height: null, width: null, frameRate: 29.97, bandwidth: 1 }]);
+  assert.deepEqual(dashVariants('<html></html>'), []);
+  assert.deepEqual(dashVariants(mpd('<AdaptationSet mimeType="audio/mp4"><Representation id="x" bandwidth="96"/></AdaptationSet>')), []);
 });

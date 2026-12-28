@@ -71,9 +71,12 @@ test('finds every video a page has: late, in shadow roots, in another origin\'s 
     assert.deepEqual(byKind('stream'), [['unsupported', 'media-stream']]);
     assert.deepEqual(byKind('none'), [['needs-playback', 'no-source']]);
     assert.equal(list.length, 10);
+    const drawn = () => page.evaluate(() => document.querySelectorAll('gdl-overlay, [data-gdl]').length);
+    const before = await drawn();
     const again = await scan(t.app, tabId);
     assert.deepEqual(again.candidates.map((item) => item.key).sort(), list.map((item) => item.key).sort(), 'scanning twice changes nothing');
-    assert.equal(await page.evaluate(() => document.querySelectorAll('gdl-overlay, [data-gdl]').length), 0, 'scanning leaves the page untouched');
+    assert.ok(before <= 1, 'at most the one host element of the on-video buttons');
+    assert.equal(await drawn(), before, 'scanning adds nothing to the page');
     assert.deepEqual(t.ext.problems, []);
   } finally { await t.close(); }
 });

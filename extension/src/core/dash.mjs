@@ -61,6 +61,18 @@ function fill(template, values) {
   });
 }
 
+const setKind = (set) => set.attrs.contentType || set.attrs.mimeType || child(set, 'Representation')?.attrs.mimeType || '';
+
+/** The video representations a manifest offers, for display. Empty when there are none or it is not DASH. */
+export function dashVariants(text) {
+  let mpd;
+  try { mpd = child(parseXml(text), 'MPD'); } catch { return []; }
+  const set = mpd && children(mpd, 'Period').flatMap((period) => children(period, 'AdaptationSet')).find((item) => setKind(item).startsWith('video'));
+  if (!set) return [];
+  return children(set, 'Representation').slice(0, 64).map((node) => ({ height: Number(node.attrs.height || set.attrs.height) || null, width: Number(node.attrs.width || set.attrs.width) || null,
+    frameRate: rate(node.attrs.frameRate || set.attrs.frameRate), bandwidth: Number(node.attrs.bandwidth) || null }));
+}
+
 export function dashTracks(text, url, { maxHeight } = {}) {
   const mpd = child(parseXml(text), 'MPD');
   if (!mpd) throw unsupported('not-dash');

@@ -110,6 +110,12 @@
         videos: videos.map(describe),
       };
     },
+    /** The video elements themselves, for scripts in this same world that draw on them. */
+    elements() {
+      const videos = [];
+      collect(document, videos, { left: MAX_ELEMENTS });
+      return videos.map((video) => ({ id: register(video).id, element: video }));
+    },
     /** Call `notify` (debounced) when videos appear, disappear or start loading something else. */
     subscribe(notify) { subscribers.add(notify); return () => subscribers.delete(notify); },
   };

@@ -37,3 +37,12 @@ test('every refusal reason and every job state has words in both languages', () 
     for (const locale of LOCALES) assert.ok(STRINGS[locale][`wait.${wait}`] && STRINGS[locale][`wait.${wait}.action`], `${locale} wait.${wait}`);
   }
 });
+
+test('every reason the parsers can give has words, so no video is refused without saying why', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('../../extension/src/', import.meta.url);
+  const sources = ['core', 'app'].flatMap((part) => fs.readdirSync(new URL(`${part}/`, dir)).filter((name) => name.endsWith('.mjs')).map((name) => fs.readFileSync(new URL(`${part}/${name}`, dir), 'utf8')));
+  const reasons = new Set(sources.flatMap((text) => [...text.matchAll(/unsupported\('([a-z-]+)'|refused\('([a-z-]+)'\)/g)].map((match) => match[1] ?? match[2])));
+  assert.ok(reasons.size >= 15, `found ${reasons.size} reasons`);
+  for (const reason of reasons) for (const locale of LOCALES) assert.ok(STRINGS[locale][`reason.${reason}`], `${locale} reason.${reason}`);
+});

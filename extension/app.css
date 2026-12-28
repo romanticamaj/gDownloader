@@ -227,3 +227,15 @@ body.panel { width: 384px; min-height: 0; }
   .rail i { border: 1px solid CanvasText; }
   .rail i::after { background: Highlight; }
 }
+
+/* A video whose player loaded more than one source: the choice is the user's. */
+.video-sources { display: grid; gap: var(--s2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.video-sources legend { padding: 0; margin-bottom: var(--s2); color: var(--muted); font-size: var(--t-small); max-width: 46ch; }
+.choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s2); cursor: pointer; }
+.choice input { margin: 3px 0 0; accent-color: var(--accent); }
+.choice > span { overflow-wrap: anywhere; font-size: var(--t-small); }
+.choice-kind { color: var(--muted); }
+.choice-length { margin-left: var(--s2); color: var(--muted); }
+.video[data-focus="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.video-form > .field:only-child { grid-column: 1 / -1; }
+.choice-kind { display: block; }

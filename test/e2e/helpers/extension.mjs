@@ -41,6 +41,11 @@ export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
     if (await worker.evaluate(() => chrome.webRequest.onHeadersReceived.hasListeners()).catch(() => false)) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  // With site access, the page scripts are registered shortly after install; pages opened before that would lack them.
+  for (let tries = 0; hosts && tries < 100; tries += 1) {
+    if (await worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length > 0).catch(() => false)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   const problems = [];
   // Errors on the extension's own pages. Web pages under test may log whatever they like.
   const own = (page) => page.url().startsWith(`chrome-extension://${id}/`);
@@ -54,7 +59,13 @@ export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
   return {
     context, id, worker, problems, userDataDir,
     url: (file) => `chrome-extension://${id}/${file}`,
-    async open(file) { const page = await context.newPage(); await page.goto(`chrome-extension://${id}/${file}`); return page; },
+    /** Open one of the extension's pages and wait until its own script has drawn it, so a test never draws under it. */
+    async open(file) {
+      const page = await context.newPage();
+      await page.goto(`chrome-extension://${id}/${file}`);
+      await page.waitForFunction(() => { const root = document.querySelector('#app, #panel'); return !root || (root.dataset.ready === 'true' && root.dataset.settled !== 'false'); });
+      return page;
+    },
     /** Stop the service worker, as Chrome does when it has been idle. Resolves true once it is gone. */
     async stopWorker(app) {
       const cdp = await context.newCDPSession(app);

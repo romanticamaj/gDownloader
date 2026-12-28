@@ -45,7 +45,11 @@ Residual limits, recorded not solved: a page that swaps the whole element within
 ten seconds of the previous playlist request can have that playlist offered until the
 new one arrives (the job is still checked for staleness when it is queued); matching
 relies on Chrome's document ids (Chrome 106+); requests made by a worker or a frame the
-extension may not read are not seen.
+extension may not read are not seen. On a watched site the sensor is present from page
+load, so it knows when an element that was already loading something (a preview clip,
+a declared source) is handed to a script player; a playlist fetched before that
+hand-over is then counted as the earlier load's and the video is listed as waiting for
+playback rather than matched on a guess.
 
 Looking before the user asks is deliberately narrow (`extension/src/core/request-policy.mjs`):
 the user's session is sent only to the origin of the frame that holds the video; an

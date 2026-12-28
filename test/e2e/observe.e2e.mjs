@@ -63,11 +63,16 @@ test('playlists are recognised by content, matched to the right player, and no m
       })();</script>`);
     const { page, tabId } = await t.open('watch');
     await page.waitForFunction(() => document.title === 'loaded');
-    const result = await eventually(() => resolve(t.app, tabId), (value) => value.videos.every((video) => video.state === 'ready'));
+    // Responses are recorded as they arrive; wait for the picture to be complete, not merely plausible.
+    const result = await eventually(() => resolve(t.app, tabId), (value) => value.videos.every((video) => video.state === 'ready')
+      && value.videos[0]?.options[0]?.url.endsWith('list.txt'));
     assert.equal(result.ok, true);
     const [a, b, c] = result.videos;
     assert.deepEqual(brief(a), ['ready', null, [['list.txt', 'hls', 'observed']]], 'a playlist named .txt and served as text/plain; its variants are not separate choices');
-    assert.deepEqual(brief(b), ['ready', null, [['stream', 'dash', 'declared'], ['list.txt', 'hls', 'observed']]], 'a Blob src beside a declared source');
+    // `b` first loaded its declared source and was then handed a Blob. Whether the page's other playlist is still
+    // listed behind the declared one depends on whether the sensor saw that hand-over; the declared one leads either way.
+    assert.deepEqual([b.state, brief(b)[2][0]], ['ready', ['stream', 'dash', 'declared']], 'a Blob src beside a declared source');
+    assert.deepEqual(brief(b)[2].slice(1).filter((item) => item.join() !== 'list.txt,hls,observed'), []);
     assert.deepEqual(brief(c), ['ready', null, [['clip.mp4', 'file', 'element']]], 'never played, still listed');
     assert.equal(b.options[0].duration, 12);
     const byExtension = (pattern) => t.site.requestsFor(pattern);

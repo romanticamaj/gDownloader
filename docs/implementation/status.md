@@ -34,7 +34,7 @@ current progress.
 | 1.4 design tokens, components, static prototypes | **done** | 1.1 | See evidence below |
 | 2.1 content script detection | **done** | 0.1, 1.3 | See evidence below |
 | 2.2 network observation and matching | **done** | 2.1 | See evidence below |
-| 2.3 page list, badge, on-video button | pending | 2.2, 1.4 | None |
+| 2.3 page list, badge, on-video button | **done** | 2.2, 1.4 | See evidence below |
 | 2.4 per-site permission flow | pending | 2.1 | None |
 | 3.1 stage store and job store | pending | 0.3, 1.3 | None |
 | 3.2 transport | pending | 3.1 | None |
@@ -113,6 +113,69 @@ never hide pending native/large-file tests behind a green aggregate status.
 - GREEN: `npm test` 109 pass; `npm run test:e2e` 2 pass — the unpacked extension loads in Chromium 161 (Playwright 1.66.1, headless, macOS arm64) with a running service worker, no page or console errors, `host_permissions` empty, and the panel opens the downloads page once and focuses it on the second request.
 - Permissions requested at install: `storage`, `unlimitedStorage`, `scripting`, `activeTab`, `webRequest`. Optional: `downloads`, `notifications`, and site access per origin.
 - Not covered: the real toolbar popup (the panel page is opened in a tab by the test); any Chrome version other than 161 — `minimum_chrome_version` 122 is taken from API documentation and is untested; visual design (task 1.4).
+
+### 1.2 package check and build script — 2026-12-29
+
+- Requirements / tests: SEC-01 (declared permissions cannot drift), third-party policy; design §3.5.
+- Paths: `scripts/build-extension.mjs`, `scripts/lib/package-check.mjs`, `test/scripts/package-check.test.mjs`, `extension/store/permissions.md`, `package.json` scripts, `.github/workflows/ci.yml`, command sections of AGENTS.md, README and contributor docs.
+- RED: 6/6 package-check tests failed against a stub that reported one problem and built an empty zip.
+- GREEN: `npm test` 112 pass; `npm run check:ext` → PASS; `npm run build` writes a zip whose hash is stable across runs.
+- What it enforces: exact permission lists; core purity; files referenced by the manifest, markup and relative imports exist; no remote resources, remote imports, `eval` or `new Function`; equal locale keys; vendored files match their recorded SHA-256 and carry a license; only expected file types ship.
+- Not covered: the CI workflow file is changed but has not run yet on this branch (it triggers on pull requests and on main).
+
+### 1.3 Playwright harness and mock site — 2026-12-29
+
+- Purpose: the synthetic web site every browser test uses; no test contacts a real site.
+- Paths: `test/helpers/{media-fixtures,mock-site}.mjs`, `test/helpers/mock-site.test.mjs`, `test/e2e/mock-site.e2e.mjs`, `test/e2e/helpers/extension.mjs`.
+- Fixtures (generated with FFmpeg on first use into the OS temp directory, never committed): a 12 s H.264/AAC clip as a direct MP4; HLS as MPEG-TS with a two-variant master, as fMP4, as separate video and audio renditions, and as byte ranges of one file; DASH with number templates, a timeline, and single-file representations; a second video with the same layout and different content; encrypted, live, protected and multi-period manifests.
+- Server behaviors: Range and If-Range, a no-Range mode, signatures in the path (after the mount or directly above the file) or the query with rotation, a session cookie requirement, a Referer requirement, one-shot faults (status, Retry-After, connection cut after N bytes), content swap, a second origin for frames, and a log of every request.
+- Checks: `npm test` 120 pass (3 of them exercise the site and fixtures over HTTP); `npm run test:e2e` 3 pass in Chromium 161. Tests that need FFmpeg skip with a reason when it is missing.
+- Observed: Chromium 161 plays HLS natively — a `<video>` with a playlist `<source>` requests the master, a variant and segments by itself and reports the playlist as `currentSrc`. Detection must therefore treat an http(s) `currentSrc` by content, not assume it is a file.
+- Not covered: MediaSource players that fetch manifests from script (added with task 2.2's pages).
+
+### 1.4 design tokens, components and static prototypes — 2026-12-29
+
+- Requirements: priority 1 (design), UI-01..UI-04 groundwork, A11Y; design §4.
+- Paths: `extension/app.css`, `extension/fonts/` (Geist, Geist Mono, OFL texts), `extension/src/core/format.mjs`, `extension/src/app/{strings,prefs}.mjs`, `extension/src/app/view/{dom,parts,downloads,panel}.mjs`, `extension/src/content/overlay.js`, `extension/{app,panel}.html`, `extension/src/app/{app,panel}-main.mjs`, `test/gallery/states.mjs`, `test/core/format.test.mjs`, `test/app/{strings,contrast,prefs}.test.mjs`, `test/e2e/{design,overlay}.e2e.mjs`, `docs/design/DESIGN.md`, `docs/design/screens/` (24 screenshots).
+- RED: 8 unit tests failed against stubs (formatting 4, strings 2, contrast 2); prefs 3/3 failed; the three design browser tests failed against empty renderers; the persistence test failed before the pages were wired; the on-video test found no button against a stub.
+- GREEN: `npm test` 132 pass; `npm run test:e2e` 8 pass (Chromium 161, macOS arm64); `npm run check:ext` PASS.
+- What is real now: the downloads page and the panel render from view models, switch language (English, Traditional Chinese) and theme (system, dark, light) and remember both. With no engine yet they show their empty states; settings and Doctor controls are disabled until their tasks wire them.
+- What the tests assert: every state × 2 themes × 2 languages (and 480 px for the page) has no horizontal overflow and no unnamed control; each queue state shows a glyph and a word; the rail has 48 cells that map which parts exist, keeps a gap visible and is labelled; hostile titles stay text; bundled fonts load; keyboard focus is visible; text contrast ≥ 4.5 and graphics ≥ 3 in both themes, computed from the stylesheet; the on-video button sits top right of a video, ignores hostile page styles, cannot be reached by page scripts, works by pointer and keyboard, follows scrolling and removes cleanly.
+- Deviation: the design notes live in `docs/design/DESIGN.md` rather than inside `extension/`, so they are not shipped to users.
+- Not covered: a person using a screen reader; Windows high-contrast; the panel inside the real toolbar popup (opened as a tab here); the on-video button injected by a real content script (task 2.3; here it is added with a script tag).
+
+### 2.1 content script detection — 2026-12-29
+
+- Requirements / tests: VID-01, VID-02, VID-03, VID-04 (element side), IDENTITY-01; E01, E02, E04 (classification), E05 (staleness). G-detect is measured for the element side only; the network side is task 2.2.
+- Paths: `extension/src/content/detect.js` (sensor, classic script), `extension/src/core/candidates.mjs` (bounding, classification, ordering, staleness), `extension/src/app/scan.mjs`, `test/core/candidates.test.mjs`, `test/app/scan.test.mjs`, `test/e2e/detect.e2e.mjs`, `test/e2e/helpers/extension.mjs` (`hosts` option).
+- RED: candidates 5/5 and scan 2/2 failed against stubs; the two detection browser tests failed against a sensor that reported nothing.
+- GREEN: `npm test` 139 pass; `npm run test:e2e` 11 pass (Chromium 161.0.8219.4, macOS arm64, Playwright 1.66.1); `npm run check:ext` PASS.
+- Measured in the browser: one scan of a page finds a video present at load, one inserted later, one declared only by `<source>`, one in an open shadow root, one in a closed shadow root (through `chrome.dom.openOrClosedShadowRoot`), one in a cross-origin frame (bound to its frame id and URL, named after the top page), a hidden one (flagged not visible), a MediaSource player (Blob URL: needs the network side), a camera-style stream (unsupported) and an empty element (needs playback). A page script that plants its own `__gdl` object cannot add candidates. Changing `src`, calling `load()` on the same address, replacing the element during in-page navigation and reloading each make the earlier candidate stale. Without site access the scan reports `no-access` and injects nothing.
+- Permissions in the test: a copy of the extension with `host_permissions` for the mock site's two origins, because Chrome's permission prompt cannot be pressed by automation. The shipped manifest is unchanged (no host access at install).
+- Not covered: the real permission prompt and `activeTab` after a toolbar click (task 2.4 and the owner's manual checklist); fullscreen and picture-in-picture; frames the extension is not allowed to read inside an allowed page; `about:blank` and `srcdoc` frames.
+
+### 2.2 network observation and candidate matching — 2026-12-29
+
+- Requirements / tests: VID-03, VID-04, VID-06, IDENTITY-01; E04, E05, E20; gate G-detect (record in capability-evidence).
+- Paths: `extension/src/core/observed.mjs` (what to remember, what a playlist is, which sources a video has), `extension/src/app/observer.mjs` (service worker side, session storage), `extension/src/app/resolve.mjs` (bounded content checks), `extension/sw.js`, additions to `core/candidates.mjs` and `content/detect.js` (browser document id, declared sources, load start times), `test/core/observed.test.mjs`, `test/app/observer.test.mjs`, `test/e2e/observe.e2e.mjs`, `stopWorker` in the e2e helper.
+- RED: observed 9/9 against stubs, then 2 added rules failed before their change, one more after a browser finding; observer and resolver 4/4 against stubs; one candidates test before the new fields. `resolveAll` first failed on a missing export (not a behavioural RED), so its test was re-run against a build with the rule disabled and failed as expected.
+- GREEN: `npm test` 157 pass; `npm run test:e2e` 15 pass (Chromium 161, macOS arm64); `npm run check:ext` PASS.
+- Found by the browser tests, not predicted: the fixture pre-roll and programme have the same length, which exposed that the "same length" tie-break must not apply when the element is playing a file. Playwright does not report a stopped extension worker; closing its DevTools target does stop it, and a later response restarts it.
+- Decisions: several playlists with nothing to tell them apart resolve to `ambiguous` (a chooser) rather than a guess, which is the fallback G-detect names. Content checks are capped at 12 addresses per look, 64 KB each unless the head is a playlist, 4 MB for a whole playlist, 8 s each.
+- Not covered: the chooser's interface (task 2.3); pages whose player runs in a worker; sites that sign each playlist request for one use (the content check is a second request).
+
+### 2.3 page list, badge, on-video button — 2026-12-29
+
+- Requirements / tests: VID-01, VID-02, NAME-01, NAME-02 (suggestion and collision between listed videos), INFO-01, INFO-02, SEC-01; E03, E07, E21.
+- Paths: `extension/src/core/panel-model.mjs` (what the panel shows for each video: state, facts, choices, size, name, room), `extension/src/app/describe.mjs` (facts and size of one source), `extension/src/app/read.mjs` (bounded reads, moved out of `resolve.mjs`), `extension/src/core/request-policy.mjs` (who may be asked, and with what), `extension/src/app/panel-main.mjs` and `view/panel.mjs` (live list, source choice, quality choice), `extension/src/app/badge.mjs`, `open-panel.mjs`, `site-scripts.mjs`, `extension/src/content/page.js`, `extension/sw.js`, `dashVariants` in `core/dash.mjs`; tests `test/core/panel-model.test.mjs`, `test/core/request-policy.test.mjs`, `test/app/describe.test.mjs`, `test/app/page-wiring.test.mjs`, `test/e2e/panel.e2e.mjs`.
+- RED: describe 5/5, panel model 6/6, badge/opener/registration 6/6 and request policy 5/6 then 6/7 failed against stubs on their assertions; the four browser tests failed first for want of the interface (and once on a syntax error, which is not a behavioural RED: they were re-run and failed on assertions before passing).
+- GREEN: `npm test` 186 pass; `npm run test:e2e` 19 pass, three runs in a row (Chromium 161, macOS arm64); `npm run check:ext` PASS (57 files); `python3 scripts/check_repository.py` PASS.
+- Measured in the browser: a master playlist's size came from three one-byte range requests spread over the video and the true total fell inside the stated range, for both qualities; a file's size came from one such request (plus the 64 KB look that tells a file from a playlist); no segment was downloaded. A hostile title reached the list as text and the file name without path or markup characters. Top frame and inner frame were both counted on the badge; a video added later raised it and appeared in an open panel; navigation cleared it.
+- Decisions: size is stated only from the playlist, the server, or measurement, otherwise "unknown". Before the user asks for anything, the session goes only to the origin of the frame holding the video, other origins are read only if the browser was seen loading that exact address, and no such read follows a redirect (two review rounds; limits recorded under G-detect). Page scripts are registered for exactly the origins the extension has been granted; task 2.4 adds the asking and revoking.
+- Not proved, listed for the owner's manual check: the toolbar panel opening from the on-video button. `chrome.action.openPopup()` reports success under automation but no panel can be observed there; the test proves the click reaches the worker, the right video is recorded, and the same page opened with that key marks and focuses it. The fallback window is covered with a fake only. Reading the active tab through `activeTab` after a real toolbar click is likewise unproved; opened as a tab without site access, Chrome withholds the address and the panel shows the off-limits state.
+- Not built yet: the Download button is shown but disabled until the engine exists (3.3). The low-space remark is covered by the model test and the gallery, not against a real full disk.
+- Test honesty fixes made on the way: several browser tests drew over a page before its own script had finished, or accepted a plausible intermediate state; `open()` now waits for the page's first draw and the observation test waits for the final picture. One unit test of the old reference experiment (`a broken file transfer resumes…`) failed once under heavy machine load and passed on every re-run; it was not changed.
+- Ledger repair: the evidence blocks for 1.2, 1.3, 1.4, 2.1 and 2.2 were written at the time but never landed in this file, because the helper that inserts them looked for a heading that task 1.2 renamed. They are restored here in task order from the files written then, unchanged.
 
 ## Reference experiments
 

@@ -62,6 +62,13 @@ export const panels = {
   ] },
   one: { host: 'video.example.org', watching: 'off', restricted: false, videos: [
     video('1', HOSTILE_TITLE, 'ready', { space: { needed: 842000000, available: 310000000 }, details: d({ container: 'mp4', height: 720, duration: 724 }, 'element'), variants: [], estimate: { bytes: 842000000, low: null, high: null, from: 'header' } }) ] },
+  choose: { host: 'learn.example', watching: 'site', restricted: false, canQueue: false, videos: [
+    video('1', 'Programme with a pre-roll', 'ambiguous', { details: d({ height: 720, duration: 2712 }, 'element'), variants: [], variant: null, estimate: null, fileName: null, choice: null, sources: [
+      { url: 'https://cdn.learn.example/a/very/long/path/to/the/programme/master.m3u8', kind: 'hls', label: 'cdn.learn.example/…/master.m3u8', duration: 2712 },
+      { url: 'https://ads.example/pre-roll-with-a-rather-long-file-name-2026.mp4', kind: 'file', label: 'ads.example/pre-roll-with-a-rather-long-file-name-2026.mp4', duration: null }] }),
+    video('2', '量測中的影片', 'ready', { pending: true, details: d({ height: 720, duration: 600 }, 'element'), variants: [], variant: null, estimate: null }),
+    video('3', 'Unreadable from here', 'unsupported', { reason: 'unreadable', variants: [], estimate: null, details: null }),
+  ] },
   none: { host: 'news.example', watching: 'off', restricted: false, videos: [] },
   restricted: { host: null, watching: 'off', restricted: true, videos: [] },
 };
