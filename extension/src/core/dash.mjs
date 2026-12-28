@@ -3,9 +3,26 @@ import { MAX_SEGMENTS, MAX_TEMPLATE_WIDTH, MAX_URL_LENGTH } from './constants.mj
 import { resolveUrl, unsupported } from './errors.mjs';
 import { atOrBelow, positive } from './select.mjs';
 
+const MAX_DEPTH = 64;
+
+// Remove (or unwrap) every `open ... close` span in one pass. An unterminated span is
+// refused: scanning for its end again from every later opener would be quadratic.
+function strip(source, open, close, keepInner) {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const start = source.indexOf(open, at);
+    if (start === -1) return out + source.slice(at);
+    const end = source.indexOf(close, start + open.length);
+    if (end === -1) throw unsupported('template', 'unterminated');
+    out += source.slice(at, start) + (keepInner ? source.slice(start + open.length, end) : '');
+    at = end + close.length;
+  }
+}
+
 // Minimal XML reader: elements, attributes and text. Namespace prefixes are dropped.
 function parseXml(text) {
-  const source = String(text).replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  const source = strip(strip(strip(String(text), '<!--', '-->', false), '<?', '?>', false), '<![CDATA[', ']]>', true);
   const root = { name: '#root', attrs: {}, children: [], text: '' }, stack = [root];
   for (const match of source.matchAll(/<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g)) {
     const top = stack.at(-1);
@@ -17,6 +34,7 @@ function parseXml(text) {
     }
     top.children.push(node);
     if (!match[4]) stack.push(node);
+    if (stack.length > MAX_DEPTH) throw unsupported('template', 'nesting');
   }
   return root;
 }

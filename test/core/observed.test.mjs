@@ -154,3 +154,10 @@ test('the length of a file that is playing says nothing about which playlist is 
   const result = resolveOptions(playing, [seen('https://c.example/main')], { 'https://c.example/ad.mp4': null, 'https://c.example/main': media(600) });
   assert.equal(result.state, 'ambiguous');
 });
+
+test('a master playlist cannot make the description grow without bound', () => {
+  const many = '#EXTM3U\n' + Array.from({ length: 5000 }, (_, i) => `#EXT-X-STREAM-INF:BANDWIDTH=1\nv${i % 3000}.m3u8\n`).join('');
+  const described = describeManifest(many, 'https://cdn.example/m.m3u8');
+  assert.equal(described.children.length, 256);
+  assert.equal(new Set(described.children).size, 256, 'no repeats');
+});

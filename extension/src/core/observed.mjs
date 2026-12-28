@@ -9,6 +9,7 @@ import { sniffManifest } from './sniff.mjs';
 
 export const MAX_OBSERVED_PER_TAB = 40;
 export const MAX_CONTENT_CHECKS = 12;
+const MAX_CHILDREN = 256;
 // A player may fetch its playlist a little before it attaches to the element.
 const EARLY_MS = 10000;
 const TYPES = ['xmlhttprequest', 'media', 'other', 'object'];
@@ -49,15 +50,19 @@ export function describeManifest(text, url) {
     }
   }
   const info = describeHls(text);
-  const children = [];
+  // Children only serve to recognise an observed variant as part of its master, and at
+  // most a few dozen responses are remembered, so a few hundred distinct ones is plenty.
+  const found = new Set();
   if (sniffed === 'hls-master') {
-    const refer = (reference) => { try { children.push(resolveUrl(reference, url)); } catch { /* an unusable reference is no child */ } };
+    const refer = (reference) => { if (found.size < MAX_CHILDREN) try { found.add(resolveUrl(reference, url)); } catch { /* an unusable reference is no child */ } };
     info.variants.forEach((variant) => variant.uri && refer(variant.uri));
     for (const line of text.split(/\r?\n/)) {
+      if (found.size >= MAX_CHILDREN) break;
       const uri = line.startsWith('#EXT-X-MEDIA:') ? /URI="([^"]*)"/.exec(line)?.[1] : null;
       if (uri) refer(uri);
     }
   }
+  const children = [...found];
   return { kind: 'hls', role: sniffed === 'hls-master' ? 'master' : 'media', duration: sniffed === 'hls-media' ? info.duration : null,
     unsupported: info.unsupported[0] ?? null, children };
 }

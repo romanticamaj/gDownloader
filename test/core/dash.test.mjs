@@ -102,3 +102,12 @@ test('resolved DASH URLs are capped: base URLs, identifiers and expanded templat
   assert.equal(reason(at(rep('v'), 'https://cdn.example/' + 'd/'.repeat(4200) + 'm.mpd')), 'url-too-long');
   assert.equal(reason(at(mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><BaseURL>' + 'f'.repeat(9000) + '.mp4</BaseURL></Representation></AdaptationSet>'))), 'url-too-long');
 });
+
+test('unterminated comments, instructions and CDATA are refused in linear time', { timeout: 5000 }, () => {
+  for (const open of ['<!--', '<?', '<![CDATA[']) {
+    const started = Date.now();
+    assert.equal(reason(() => dashTracks('<MPD type="static">' + open.repeat(150000), 'https://cdn.example/m.mpd')), 'template', open);
+    assert.ok(Date.now() - started < 1500, `${open} took ${Date.now() - started} ms`);
+  }
+  assert.equal(reason(() => dashTracks('<MPD>' + '<a>'.repeat(5000), 'https://cdn.example/m.mpd')), 'template', 'absurd nesting is refused');
+});

@@ -35,6 +35,12 @@ export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const id = new URL(worker.url()).host;
+  // The worker target exists before its module has finished registering listeners. A page opened
+  // in that instant (only possible right after install) would have its first responses missed.
+  for (let tries = 0; tries < 100; tries += 1) {
+    if (await worker.evaluate(() => chrome.webRequest.onHeadersReceived.hasListeners()).catch(() => false)) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   const problems = [];
   // Errors on the extension's own pages. Web pages under test may log whatever they like.
   const own = (page) => page.url().startsWith(`chrome-extension://${id}/`);
