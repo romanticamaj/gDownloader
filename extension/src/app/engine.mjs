@@ -120,6 +120,8 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
   function eventFor(error, run) {
     if (run.control.signal.aborted || error?.kind === 'aborted' || error?.kind === 'stale' || error?.name === 'AbortError') return null;
     if (error?.reason && !error.kind) return { type: 'fail', reason: 'unsupported', detail: error.reason };
+    // The assembler's own failures (assemble.mjs). Running out of room and missing parts are handled like anywhere else.
+    if (error?.assembly && error.kind !== 'quota' && error.kind !== 'stage-lost') return { type: 'fail', reason: 'assembly', detail: error.kind };
     switch (error?.kind) {
       case 'refused': return { type: 'fail', reason: 'not-allowed', detail: error.reason ?? null };
       case 'quota': return { type: 'wait', reason: 'quota' };
@@ -379,7 +381,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     enqueue: (request) => during(async () => {
       const candidate = request?.candidate;
       if (!candidate || typeof candidate.url !== 'string' || !['file', 'hls', 'dash'].includes(candidate.kind) || typeof request.destination?.backend !== 'string') throw new Error('Invalid download request');
-      const key = jobKey({ pageUrl: request.pageUrl, videoKey: request.videoKey, planKey: String(candidate.variant ?? ''), destination: request.destination });
+      const key = jobKey({ pageUrl: request.pageUrl, videoKey: request.videoKey, planKey: `${candidate.variant ?? ''}${candidate.audioOnly === true ? ':audio' : ''}`, destination: request.destination });
       const existing = findDuplicate(jobs.list(), key);
       if (existing) return { job: existing, existing: true };
       const id = newId();
@@ -388,7 +390,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
       const title = sanitizeTitle(request.title);
       const sameFolder = (job) => job.destination.backend === request.destination.backend && (job.destination.folder ?? '') === (request.destination.folder ?? '');
       const taken = new Set(jobs.list().filter((job) => !['completed', 'canceled'].includes(job.state) && sameFolder(job) && job.fileName).map((job) => job.fileName));
-      const container = candidate.kind === 'file' ? containerOf(candidate.url) : 'mp4';
+      const container = candidate.audioOnly === true ? 'm4a' : candidate.kind === 'file' ? containerOf(candidate.url) : 'mp4';
       const name = reserveName(fileName(title, container, { date: new Date(at).toISOString().slice(0, 10), id: id.slice(0, 8) }), taken);
       const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination: request.destination, createdAt: at, candidate, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name };
       await jobs.put(job);

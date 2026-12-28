@@ -42,3 +42,18 @@ properties; if mediabunny stops being viable they are the candidates to measure.
 - The extension gains about 0.77 MB. No code is fetched at runtime.
 - Conversion needs free space for the staged parts plus the output at the same time.
 - Encrypted, live and discontinuous sources are still refused before download.
+
+## Amendment, 2026-12-29 (task 3.4)
+
+- All conversion uses one packet-copy loop of our own (`extension/src/app/remux.mjs`)
+  instead of the library's conversion call for single inputs. Measured in Node on a
+  40-minute input the two take the same time, and our loop can count the packets it
+  leaves out, which ASM-01 requires.
+- A packet that would run the timeline backwards is left out and counted; nothing is
+  shifted, so picture and sound cannot drift apart.
+- When the room reserved for the index proves too small, the output is written again
+  as fragmented MP4 rather than failing.
+- A single fragmented-MP4 track whose rewrapping fails is delivered as its parts in
+  order, and the report says so. A transport stream is never delivered unconverted:
+  it fails with the reason.
+- A plain file is not converted at all: its ranges are handed over in order.

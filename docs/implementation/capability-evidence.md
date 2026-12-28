@@ -233,3 +233,17 @@ size, not a bound.
 sources with timestamp regressions or discontinuities; the chosen-directory backend;
 behavior near the storage quota (51.9 GB was reported available); the minimum Chrome
 version. Earlier ad-hoc runs on the same day gave the same figures within 15 %.
+
+### Addendum, 2026-12-29: the product path
+
+The table above was measured with the gate's own page and worker. The extension's own
+assembler (`extension/src/app/assemble.mjs`, its worker, `remux.mjs` and
+`parts-reader.mjs`, task 3.4) differs in three ways: parts are the stream's own
+segments of uneven size rather than 8 MiB blocks, packets are copied by a loop that
+counts what the timeline rule leaves out, and the output is written beside the parts
+and handed on as a Blob. It was measured in the same Chromium at small size only:
+324 transport-stream parts (25.6 MB, 649 s) to MP4 with the saved file checked by
+ffprobe and a full decode, plus the five stream shapes of the test fixtures
+(`test/e2e/assemble.e2e.mjs`). **Not yet measured in the product path:** 2 GB and above,
+and peak memory. That run is task 6.1; until then the 2 GB result stands for the
+library and the approach, not for this code.

@@ -15,6 +15,8 @@ const CHECKPOINT_EVERY = 16;
 const MAX_TRACKS = 16;
 const MAX_NOTE_BYTES = 1024 * 1024;
 const NOTE = /^note-[a-z]{1,24}\.json$/;
+const OUTPUT = /^out\.[a-z0-9]{2,4}$/;
+const ROOT = 'stage';
 
 export function stageError(kind, message) {
   const error = new Error(message);
@@ -175,6 +177,22 @@ export async function openStage(root, jobId) {
       try { return JSON.parse(await (await (await dir.getFileHandle(`note-${name}.json`)).getFile()).text()); } catch { return null; }
     },
 
+    /** Sizes of each track's parts in order, for reading them as one file. Throws when a part is missing. */
+    sizes: () => Object.fromEntries([...units].sort((x, y) => x[0] - y[0]).map(([track, sizes]) => {
+      const list = [];
+      for (let unit = 0; unit < sizes.size; unit += 1) {
+        if (!sizes.has(unit)) throw new Error(`Track ${track} is missing part ${unit}`);
+        list.push(sizes.get(unit));
+      }
+      return [track, list];
+    })),
+    /** Where this job's parts live, from the root: each track in `t<track>`, each part named by its number. */
+    path: () => [ROOT, jobId],
+    /** A file the assembler wrote beside the parts (`out.<ext>`). It does not survive a reconcile. */
+    async file(name) {
+      if (!OUTPUT.test(name)) throw new Error('Not an output name');
+      return (await dir.getFileHandle(name)).getFile();
+    },
     /** The staged bytes of one unit, as a file that can be sliced or streamed. */
     async read(track, unit) {
       if (!units.get(track)?.has(unit)) throw new Error(`Unit ${track}/${unit} is not staged`);

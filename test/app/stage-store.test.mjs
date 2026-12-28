@@ -159,3 +159,24 @@ test('a small note kept beside the parts survives reopening and reconciling, and
   await again.begin({ epoch: 2, planKey: 'plan-b' });
   assert.equal(await again.getNote('layout'), null);
 });
+
+test('the sizes of the staged parts are listed in order, for reading them as one file, and a file kept beside them can be read back', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  for (const [unit, size] of [[2, 30], [0, 10], [1, 20]]) await stage.write({ track: 0, unit, epoch: 1 }, chunks(bytes(size)));
+  await stage.write({ track: 1, unit: 0, epoch: 1 }, chunks(bytes(7)));
+  assert.deepEqual(stage.sizes(), { 0: [10, 20, 30], 1: [7] });
+  assert.deepEqual(stage.path(), ['stage', 'job-1']);
+  await assert.rejects(() => stage.file('out.mp4'), /NotFound|gone/);
+  const writable = await (await (await (await root.getDirectoryHandle('stage')).getDirectoryHandle('job-1')).getFileHandle('out.mp4', { create: true })).createWritable();
+  await writable.write(bytes(5, 9));
+  await writable.close();
+  assert.equal((await stage.file('out.mp4')).size, 5);
+  await assert.rejects(() => stage.file('../x'), /name/);
+  await assert.rejects(() => stage.file('index.json'), /name/);
+  // A hole in the middle means the parts are not one file.
+  const holed = await begin(root, 'job-2');
+  await holed.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(4)));
+  await holed.write({ track: 0, unit: 2, epoch: 1 }, chunks(bytes(4)));
+  assert.throws(() => holed.sizes(), /missing/);
+});

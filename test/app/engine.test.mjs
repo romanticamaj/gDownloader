@@ -429,3 +429,36 @@ test('a job waiting for its source page can be pointed at the page\'s new docume
   gate.release();
   await w.engine.settled();
 });
+
+test('a file that cannot be put together fails with the assembler\'s reason; no room for it waits; the parts are kept either way', async () => {
+  const failure = (kind, detail = null) => Object.assign(new Error(kind), { assembly: true, kind, detail });
+  let mode = 'unsupported-codec';
+  const w = await world({ assemble: async (input) => { if (mode) throw failure(mode, mode === 'unsupported-codec' ? 'video: not readable' : null); return concatenate(input); } });
+  const media = hls(w.net, 'j1', 3);
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('j1', media.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).reason, w.job(id).detail], ['failed', 'assembly', 'unsupported-codec']);
+  assert.equal((await (await openStage(w.root, id)).reconcile()).kept, 3);
+  mode = 'quota';
+  w.net.clear();
+  await w.engine.command(id, 'retry');
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).reason], ['waiting', 'quota']);
+  mode = null;
+  await w.engine.command(id, 'retry');
+  await w.engine.settled();
+  assert.equal(w.job(id).receipt.sha, media.expected);
+  assert.equal(w.net.count(/seg-\d/), 0, 'trying again to put the file together fetched nothing');
+});
+
+test('a download asked for as sound only is named as an audio file', async () => {
+  const w = await world();
+  const media = hls(w.net, 'j1', 2);
+  const gate = w.net.gate(/seg/);
+  await w.engine.start();
+  const { job } = await w.engine.enqueue(request('j1', media.url, { candidate: { audioOnly: true } }));
+  assert.equal(job.fileName, 'Video j1.m4a');
+  gate.release();
+  await w.engine.settled();
+});

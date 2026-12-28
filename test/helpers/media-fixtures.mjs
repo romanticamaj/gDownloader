@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SECONDS = 12;
+const LONG_LOOPS = 54;
 const run = (bin, args, cwd) => execFileSync(bin, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
 
 export function hasFfmpeg() {
@@ -52,7 +53,7 @@ export function mediaFixtures() {
   const done = path.join(root, 'ready.json');
   if (fs.existsSync(done)) return { root, ...JSON.parse(fs.readFileSync(done, 'utf8')) };
   fs.rmSync(root, { recursive: true, force: true });
-  for (const dir of ['file', 'hls-ts', 'hls-fmp4', 'hls-split', 'hls-range', 'dash-number', 'dash-timeline', 'dash-single', 'other']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  for (const dir of ['file', 'hls-ts', 'hls-fmp4', 'hls-split', 'hls-range', 'dash-number', 'dash-timeline', 'dash-single', 'hls-long', 'other']) fs.mkdirSync(path.join(root, dir), { recursive: true });
   const ff = (args, cwd = root) => run('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...args], cwd);
   const encode = (size, rate, out) => ff(['-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`, '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
     '-t', String(SECONDS), '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', rate, '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
@@ -89,8 +90,19 @@ export function mediaFixtures() {
     '<SegmentTemplate duration="2" initialization="i.mp4" media="$Number$.m4s"/><Representation id="v" bandwidth="1"/></AdaptationSet></Period></MPD>');
   fs.writeFileSync(path.join(root, 'other/multi-period.mpd'), '<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT12S">' +
     '<Period><AdaptationSet mimeType="video/mp4"><SegmentTemplate duration="2" initialization="i.mp4" media="$Number$.m4s"/><Representation id="v" bandwidth="1"/></AdaptationSet></Period><Period></Period></MPD>');
+  // A long stream of 324 parts, eight of which start 30 ms before the part before them ended (ASM-01, E24).
+  const long = path.join(root, 'hls-long');
+  ff(['-stream_loop', String(LONG_LOOPS - 1), ...copy, ...hls, '-hls_segment_filename', 'seg-%03d.ts', 'index.m3u8'], long);
+  for (let index = 40; index < LONG_LOOPS * 6; index += 40) {
+    const name = path.join(long, `seg-${String(index).padStart(3, '0')}.ts`);
+    const start = Number(JSON.parse(run('ffprobe', ['-v', 'error', '-show_entries', 'format=start_time', '-of', 'json', name])).format.start_time);
+    ff(['-ss', String((index * 2) % SECONDS), '-t', '2', '-i', path.join(root, 'file/clip.mp4'), '-c', 'copy', '-output_ts_offset', String(start - 0.03), '-muxdelay', '0', '-f', 'mpegts', name]);
+  }
+  // Codecs an MP4 cannot hold and the converter does not read.
+  ff(['-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-c:v', 'mpeg2video', '-c:a', 'mp2',
+    ...hls, '-hls_segment_filename', 'old-%03d.ts', 'old.m3u8'], path.join(root, 'other'));
   const reference = probe(path.join(root, 'file/clip.mp4'));
-  const meta = { seconds: SECONDS, reference };
+  const meta = { seconds: SECONDS, reference, long: { seconds: SECONDS * LONG_LOOPS, parts: LONG_LOOPS * 6, overlaps: Math.floor((LONG_LOOPS * 6 - 1) / 40), videoPackets: reference.video.packets * LONG_LOOPS } };
   fs.writeFileSync(done, JSON.stringify(meta));
   return { root, ...meta };
 }

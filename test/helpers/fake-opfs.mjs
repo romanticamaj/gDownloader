@@ -2,12 +2,9 @@
 // stage store uses. It proves logic only: real behaviour is measured in Chromium.
 // A file appears under its name only when its writer is closed, as in the browser.
 
-class FakeFile {
-  constructor(bytes) { this.bytes = bytes; this.size = bytes.length; }
-  async arrayBuffer() { return this.bytes.slice().buffer; }
-  async text() { return new TextDecoder().decode(this.bytes); }
-  slice(start, end) { return new FakeFile(this.bytes.subarray(start, end)); }
-  stream() { const { bytes } = this; return new ReadableStream({ start(controller) { if (bytes.length) controller.enqueue(bytes.slice()); controller.close(); } }); }
+// A real Blob, so that files can be joined into a larger Blob as in the browser.
+class FakeFile extends Blob {
+  constructor(bytes) { super([bytes]); this.bytes = bytes; }
 }
 
 export function fakeDirectory({ quota = Infinity } = {}) {
