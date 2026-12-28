@@ -9,6 +9,8 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.mjs\" \"experiments/*/*.test.cjs\"",
     "test:e2e": "node --test --test-concurrency=3 \"test/e2e/*.e2e.mjs\"",
+    "check:ext": "node scripts/build-extension.mjs --check",
+    "build": "node scripts/build-extension.mjs --release",
     "gate:mux": "node test/gates/g-mux/run.mjs"
   },
   "devDependencies": {

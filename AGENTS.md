@@ -2,8 +2,9 @@
 
 ## Current phase
 
-This repository currently contains a foundation proposal, community documentation
-and a reference experiment. It is not an implemented browser extension.
+This repository contains an extension under construction: a tested pure core, a
+loadable MV3 shell, capability-gate evidence, and reference experiments. It does not
+download anything yet; the status ledger says what exists.
 Start with `docs/plans/2026-11-17-project-foundation.md` and `docs/roadmap.md`.
 For video work, read `docs/specs/video-download-experience.md` and map changes to
 `docs/testing/video-download-acceptance.md` before implementation.
@@ -47,15 +48,20 @@ the public repository unless the project genuinely needs them.
 ## Verification available today
 
 ```sh
-node --test experiments/*/*.test.cjs
+npm ci                      # once; pinned Playwright only
+npm test                    # node:test: core, app logic with fakes, package check, reference experiments
+npm run check:ext           # permissions, core purity, locale parity, vendored hashes, package contents
+npm run test:e2e            # unpacked extension in Playwright's Chromium
 python3 scripts/check_repository.py
 git diff --check
 ```
 
-Python merge helper requires local FFmpeg/FFprobe and completed prototype parts;
-its test reports skipped when those tools are missing.
-There is no root `npm test` or extension build yet. `.github/workflows/ci.yml`
-checks the reference tests on Linux/macOS and Node.js 22/24, plus repository docs.
+`npm run gate:mux -- --hours 4 --decode` reruns the container-conversion gate; it needs
+FFmpeg and about 15 GB of free space and is not part of CI. `npm run build` writes a
+reproducible zip to `dist/`. The extension has no build step: `extension/` is loaded as-is.
+A permission change is made in four places together (see `extension/store/permissions.md`).
+`.github/workflows/ci.yml` runs the unit and package checks on Linux/macOS with Node.js
+22/24, the browser tests on Linux, and the repository docs check.
 
 ## Implementation goals and TDD
 
@@ -84,8 +90,7 @@ checks the reference tests on Linux/macOS and Node.js 22/24, plus repository doc
 - Native folder selection, retained access and >2 GB actual save/mux are separate
   recorded gates. Automation intercepting a chooser requires a real interaction
   test; never substitute OPFS or mark an unrun gate passed.
-- Task 1.2 adds actual product scripts and CI before these are advertised as available.
-  Update this command section, contributor docs and CI together when that happens.
+- Update this command section, contributor docs and CI together when a script changes.
 - An implementation goal alone does not authorize push/merge/store publication.
   Follow the invoked goal's explicit scope for local commits and external actions.
 

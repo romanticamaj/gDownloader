@@ -1,4 +1,4 @@
-name: Reference checks
+name: Checks
 
 on:
   push:
@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  prototype:
-    name: Prototype / ${{ matrix.os }} / Node ${{ matrix.node }}
+  checks:
+    name: Unit and package checks / ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -30,8 +30,32 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Run reference regression tests
-        run: node --test experiments/*/*.test.cjs
+      - name: Install pinned development dependencies
+        run: npm ci
+      - name: Unit tests and reference regression tests
+        run: npm test
+      - name: Extension package check
+        run: npm run check:ext
+
+  browser:
+    name: Extension in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Install pinned development dependencies
+        run: npm ci
+      - name: Install Chromium and FFmpeg
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Browser tests against the unpacked extension
+        run: npm run test:e2e
 
   documentation:
     name: Documentation and agent harness

@@ -34,11 +34,14 @@
 ```sh
 git clone https://github.com/romanticamaj/gDownloader.git
 cd gDownloader
-node --test experiments/*/*.test.cjs
+npm ci
+npm test
+npm run check:ext
+npm run test:e2e
 python3 scripts/check_repository.py
 ```
 
-這是原型的回歸測試，不代表 Chrome 擴充套件已有可安裝版本。原型操作與限制見[說明](experiments/browser-hls/README.md)。[CI](.github/workflows/ci.yml) 會在 Linux/macOS、Node.js 22/24 執行原型測試，並檢查文件連結與 agent harness。
+這些檢查涵蓋核心邏輯、封裝檢查與可載入的擴充功能外殼；擴充功能目前還不能下載。進度見[進度表](docs/implementation/status.md)。瀏覽器測試需要先執行 `npx playwright install chromium`。[CI](.github/workflows/ci.yml) 會在 Linux/macOS、Node.js 22/24 執行單元與封裝檢查，在 Linux 執行瀏覽器測試，並檢查文件連結。
 
 ## Agent harness
 

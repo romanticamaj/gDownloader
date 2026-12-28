@@ -17,7 +17,7 @@ See [adding capabilities](docs/contributing/add-a-capability.md).
 ## Local checks today
 
 1. Use Node.js 22 or newer.
-2. Run `node --test experiments/*/*.test.cjs` when changing the prototype.
+2. Run `npm ci` once, then `npm test` and `npm run check:ext`; run `npm run test:e2e` when a change touches the extension (needs `npx playwright install chromium`).
 3. Use Python 3 and FFmpeg/FFprobe only if testing the merge helper with local parts.
 4. Run `python3 scripts/check_repository.py` for local documentation links and the agent harness.
 5. Run `git diff --check` for whitespace errors.

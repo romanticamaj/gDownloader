@@ -42,18 +42,21 @@ The extension is under construction: it loads and has a tested core, but it does
 
 ## Get started
 
-Requirements: Node.js 22 or newer for the current prototype; Python 3 and local FFmpeg/FFprobe only for media merging. No npm dependencies are required for this check.
+Requirements: Node.js 22 or newer. `npm ci` installs one pinned development dependency (Playwright); the browser tests also need its Chromium (`npx playwright install chromium`). Python 3 and local FFmpeg/FFprobe are needed only for the media helpers and gates.
 
 ```sh
 git clone https://github.com/romanticamaj/gDownloader.git
 cd gDownloader
-node --test experiments/*/*.test.cjs
+npm ci
+npm test
+npm run check:ext
+npm run test:e2e
 python3 scripts/check_repository.py
 ```
 
-These tests cover the prototype, not an extension build. See [prototype instructions and limits](experiments/browser-hls/README.md).
+These cover the core logic, the package check and a loadable extension shell; the extension does not download anything yet. See the [status ledger](docs/implementation/status.md).
 
-The [CI workflow](.github/workflows/ci.yml) runs the prototype tests on Linux/macOS with Node.js 22/24, plus repository-documentation checks. There is no npm install or extension build step yet.
+The [CI workflow](.github/workflows/ci.yml) runs the unit and package checks on Linux/macOS with Node.js 22/24, the browser tests on Linux, and the repository-documentation check. The extension has no build step.
 
 ## Ways to contribute now
 

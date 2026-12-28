@@ -29,7 +29,7 @@ current progress.
 | 0.2 core: identity, naming, estimate | **done** | 0.1 | See evidence below |
 | 0.3 core: job state machine, scheduler | **done** | 0.1 | See evidence below |
 | 1.1 manifest, service worker, app shell | **done** | — | See evidence below |
-| 1.2 package check and build script | pending | 1.1 | None |
+| 1.2 package check and build script | **done** | 1.1 | See evidence below |
 | 1.3 Playwright harness and mock site | pending | 1.1 | None |
 | 1.4 design tokens, components, static prototypes | pending | 1.1 | None |
 | 2.1 content script detection | pending | 0.1, 1.3 | None |
@@ -114,13 +114,9 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Permissions requested at install: `storage`, `unlimitedStorage`, `scripting`, `activeTab`, `webRequest`. Optional: `downloads`, `notifications`, and site access per origin.
 - Not covered: the real toolbar popup (the panel page is opened in a tab by the test); any Chrome version other than 161 — `minimum_chrome_version` 122 is taken from API documentation and is untested; visual design (task 1.4).
 
-## Verification available before task 1.2
+## Reference experiments
 
-```sh
-node --test experiments/*/*.test.cjs
-python3 scripts/check_repository.py
-git diff --check
-```
+Commands are listed in AGENTS.md. The history of the reference suite follows.
 
 Research baseline: 7/7 prototype tests and documentation checks passed in the
 2026-11 review. On 2026-12-25 the prototype gained two fixes found in

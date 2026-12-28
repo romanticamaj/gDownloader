@@ -42,7 +42,9 @@ workspace and real test commands exist.
 ## Commands available now
 
 ```sh
-node --test experiments/*/*.test.cjs
+npm test
+npm run check:ext
+npm run test:e2e
 python3 scripts/check_repository.py
 git diff --check
 ```
