@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "gDownloader gate: container conversion",
+  "version": "0.0.1",
+  "background": { "service_worker": "sw.js" },
+  "permissions": ["downloads", "unlimitedStorage"],
+  "host_permissions": ["http://127.0.0.1/*"]
+}

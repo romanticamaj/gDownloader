@@ -1,0 +1,13 @@
+{
+  "name": "gdownloader",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "gate:mux": "node test/gates/g-mux/run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

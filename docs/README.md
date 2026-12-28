@@ -18,6 +18,8 @@
 | [Browser HLS case](case-studies/001-browser-hls.md) | Sanitized evidence and failure lessons |
 | [Extension design, 2026-12-26](plans/2026-12-26-extension-design.md) | Adopted inventory, four product priorities, architecture, gates and task list |
 | [Zero-bundler decision](decisions/0003-zero-bundler-extension.md) | Accepted: native ES modules, pure core, no bundler |
+| [Container conversion decision](decisions/0004-container-conversion.md) | Accepted: in-worker conversion with a vendored library, measured at 3 GB |
+| [Capability gates](implementation/capability-evidence.md) | What has been measured in a real browser, with numbers |
 | [Site survey](testing/site-survey.md) | Manual page-detection checklist and observations on public demo pages |
 | [Online samples](testing/online-samples.md) | Reference downloader runs against public test streams |
 | [Token-path HLS case](case-studies/002-token-path-hls.md) | Sanitized four-hour download, two prototype fixes and derived requirements |

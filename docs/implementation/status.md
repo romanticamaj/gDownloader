@@ -18,14 +18,13 @@ The [extension design](../plans/2026-12-26-extension-design.md) and
 and supersede the task breakdown (T0–T9, pnpm/WXT/React) in the plan below. Requirement
 IDs, acceptance IDs E01–E24 and the TDD rules remain in force.
 
-Next ready work: the **G-mux measurement** (in-browser TS→MP4 at 2 GB+), then design
-task **0.1**. No extension, `npm` scripts or product tests exist yet; do not claim them
+Next ready work: the first `pending` row below whose dependencies are done. No extension, `npm` scripts or product tests exist yet; do not claim them
 until the task that creates them lands. The design owns task definitions; this file owns
 current progress.
 
 | Task | State | Depends on | Evidence |
 |---|---|---|---|
-| G-mux measurement (Chromium, 2 GB+) | pending; Node pre-check only (design §9.6) | — | None |
+| G-mux measurement (Chromium, 2 GB+) | **done** — pass | — | [capability evidence](capability-evidence.md), [ADR 0004](../decisions/0004-container-conversion.md) |
 | 0.1 core: sniff, hls, dash, plan | pending | — | None |
 | 0.2 core: identity, naming, estimate | pending | 0.1 | None |
 | 0.3 core: job state machine, scheduler | pending | 0.1 | None |

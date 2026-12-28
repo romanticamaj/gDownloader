@@ -15,5 +15,12 @@ does not import its implementation or grant a different license to its code.
   extension executable code rather than loading remote scripts at runtime.
 - Generate test media locally or use fixtures with explicit redistribution rights.
 
-No media-engine binary, third-party source tree or downloaded media is bundled
-in this foundation repository.
+## Bundled third-party files
+
+| File | Version | License | Why |
+|---|---|---|---|
+| `extension/vendor/mediabunny/mediabunny.min.mjs` | 1.66.8, unmodified | MPL-2.0 | Container conversion without re-encoding ([ADR 0004](decisions/0004-container-conversion.md)) |
+
+Each vendored directory carries a `VENDOR.md` with the source, version and SHA-256,
+and the upstream `LICENSE`. The package check refuses a file whose hash differs.
+No FFmpeg binary and no downloaded media is bundled.
