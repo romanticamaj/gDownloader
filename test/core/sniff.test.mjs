@@ -18,3 +18,12 @@ test('the first bytes of a response decide between a manifest and a media file',
   assert.equal(sniffBytes(new Uint8Array([0x47, 0x40, 0x00, 0x10])), null);
   assert.equal(sniffBytes(new Uint8Array(0)), null);
 });
+
+test('a hostile prolog of many comments is rejected in linear time', () => {
+  const body = '<?xml version="1.0"?>' + '<!-- x -->'.repeat(40000) + '<!-- unterminated';
+  const started = performance.now();
+  assert.equal(sniffManifest(body), null);
+  assert.equal(sniffManifest('<!--a--><!--b-->\n<MPD>'), 'dash');
+  assert.equal(sniffManifest('<?xml version="1.0"?><!--a--> <html>'), null);
+  assert.ok(performance.now() - started < 250, `took ${Math.round(performance.now() - started)} ms`);
+});

@@ -1,5 +1,5 @@
 // HLS playlists: text in, ordered resources out. Nothing here makes a request.
-import { MAX_RANGE_BYTES, MAX_SEGMENTS } from './constants.mjs';
+import { MAX_RANGE_BYTES, MAX_SEGMENTS, MAX_URL_LENGTH } from './constants.mjs';
 import { unsupported } from './errors.mjs';
 import { atOrBelow } from './select.mjs';
 import { sniffManifest } from './sniff.mjs';
@@ -45,7 +45,7 @@ function byteRange(value) {
 export function hlsTrack(text, url, { maxRangeBytes = MAX_RANGE_BYTES } = {}) {
   const list = lines(text);
   if (list[0] !== '#EXTM3U') throw unsupported('not-hls');
-  let init = null, duration = 0, pending = null;
+  let init = null, duration = 0, pending = null, listed = 0;
   const segments = [], ends = new Map();
   for (const line of list) {
     if (/^#EXT-X-(SESSION-)?KEY:/.test(line)) { if (attributes(line).METHOD !== 'NONE') throw unsupported('encrypted'); }
@@ -58,6 +58,9 @@ export function hlsTrack(text, url, { maxRangeBytes = MAX_RANGE_BYTES } = {}) {
       init = next;
     } else if (line.startsWith('#EXTINF:')) duration += parseFloat(line.slice(8));
     else if (!line.startsWith('#')) {
+      // Checked per listed resource, before anything is resolved or stored.
+      if ((listed += 1) > MAX_SEGMENTS) throw unsupported('too-many-segments');
+      if (line.length > MAX_URL_LENGTH) throw unsupported('url-too-long');
       const target = new URL(line, url).href;
       if (!pending) { segments.push(target); continue; }
       const offset = pending.offset ?? ends.get(target) ?? 0, last = segments.at(-1);
@@ -69,7 +72,6 @@ export function hlsTrack(text, url, { maxRangeBytes = MAX_RANGE_BYTES } = {}) {
   }
   if (!list.includes('#EXT-X-ENDLIST')) throw unsupported('live');
   if (!segments.length) throw unsupported('empty');
-  if (segments.length > MAX_SEGMENTS) throw unsupported('too-many-segments');
   return { container: init ? 'fmp4' : 'ts', init, duration: Math.round(duration * 1000) / 1000, segments };
 }
 

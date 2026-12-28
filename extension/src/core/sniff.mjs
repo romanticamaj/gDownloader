@@ -1,10 +1,27 @@
 // Decide what a response is from its content. Names and MIME labels lie.
-const DASH = /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<MPD[\s>]/;
+
+// Skips an XML declaration and leading comments with index scans, never a nested
+// pattern: the body is untrusted and can be megabytes of unterminated comments.
+function startsWithMpd(body) {
+  let at = 0;
+  const skipSpace = () => { while (at < body.length && /\s/.test(body[at])) at += 1; };
+  if (body.startsWith('<?xml', at)) {
+    const end = body.indexOf('>', at);
+    if (end < 0) return false;
+    at = end + 1;
+  }
+  for (skipSpace(); body.startsWith('<!--', at); skipSpace()) {
+    const end = body.indexOf('-->', at + 4);
+    if (end < 0) return false;
+    at = end + 3;
+  }
+  return body.startsWith('<MPD', at) && /[\s>]/.test(body[at + 4] ?? '');
+}
 
 export function sniffManifest(text) {
   const body = String(text || '').replace(/^\uFEFF/, '').trimStart();
   if (body.startsWith('#EXTM3U')) return /#EXT-X-STREAM-INF/.test(body) ? 'hls-master' : 'hls-media';
-  if (DASH.test(body)) return 'dash';
+  if (startsWithMpd(body)) return 'dash';
   return null;
 }
 

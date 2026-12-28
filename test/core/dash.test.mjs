@@ -84,3 +84,12 @@ test('DASH segment list of byte ranges in one file is also a whole-file track', 
     'https://cdn.example/x/m.mpd');
   assert.equal(plan.tracks[0].file, 'https://cdn.example/x/one.mp4');
 });
+
+test('DASH template padding width and expanded URL length are capped', () => {
+  const number = (media) => mpd('<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1"><SegmentTemplate duration="2" initialization="i.mp4" media="' + media + '"/></Representation></AdaptationSet>');
+  const at = (xml) => () => dashTracks(xml, 'https://cdn.example/m.mpd');
+  assert.equal(reason(at(number('$Number%0999999999d$.m4s'))), 'template');
+  assert.equal(reason(at(number('$Number%021d$.m4s'))), 'template');
+  assert.equal(reason(at(number('x'.repeat(9000) + '$Number$.m4s'))), 'template');
+  assert.equal(dashTracks(number('$Number%05d$.m4s'), 'https://cdn.example/m.mpd').tracks[0].segments[0], 'https://cdn.example/00001.m4s');
+});

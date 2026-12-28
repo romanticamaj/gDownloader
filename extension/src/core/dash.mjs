@@ -1,5 +1,5 @@
 // DASH manifests (static, single period): text in, tracks out. Nothing here makes a request.
-import { MAX_SEGMENTS } from './constants.mjs';
+import { MAX_SEGMENTS, MAX_TEMPLATE_WIDTH, MAX_URL_LENGTH } from './constants.mjs';
 import { unsupported } from './errors.mjs';
 import { atOrBelow, positive } from './select.mjs';
 
@@ -33,9 +33,11 @@ function rate(value) {
   return Math.round(n / (d || 1) * 1000) / 1000 || null;
 }
 function fill(template, values) {
+  if (template.length > MAX_URL_LENGTH) throw unsupported('template', 'length');
   return template.replace(/\$(\w*)(?:%0(\d+)d)?\$/g, (all, name, width) => {
     if (!name) return '$';
     if (!(name in values)) throw unsupported('template', name);
+    if (Number(width) > MAX_TEMPLATE_WIDTH) throw unsupported('template', 'width');
     return String(values[name]).padStart(Number(width) || 0, '0');
   });
 }

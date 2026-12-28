@@ -85,3 +85,14 @@ test('describeHls: layouts the planner handles are features; the ones it refuses
   assert.deepEqual(of(MEDIA.replace('#EXTINF:2.5', '#EXT-X-DISCONTINUITY\n#EXTINF:2.5')), [[], ['discontinuity']]);
   assert.deepEqual(of(MEDIA.replace('#EXTINF', '#EXT-X-KEY:METHOD=NONE\n#EXTINF')), [[], []]);
 });
+
+test('HLS segment count is capped on listed resources, including byte ranges that merge', () => {
+  const head = '#EXTM3U\n#EXT-X-MAP:URI="a.mp4",BYTERANGE="10@0"\n';
+  const ranged = head + '#EXTINF:1,\n#EXT-X-BYTERANGE:1\na.mp4\n'.repeat(100001) + '#EXT-X-ENDLIST\n';
+  assert.equal(reason(() => hlsTrack(ranged, BASE + 'i.m3u8')), 'too-many-segments');
+  const plain = '#EXTM3U\n' + '#EXTINF:1,\ns.ts\n'.repeat(100001) + '#EXT-X-ENDLIST\n';
+  assert.equal(reason(() => hlsTrack(plain, BASE + 'i.m3u8')), 'too-many-segments');
+  const most = '#EXTM3U\n' + '#EXTINF:1,\ns.ts\n'.repeat(100000) + '#EXT-X-ENDLIST\n';
+  assert.equal(hlsTrack(most, BASE + 'i.m3u8').segments.length, 100000);
+  assert.equal(reason(() => hlsTrack('#EXTM3U\n#EXTINF:1,\n' + 'a'.repeat(9000) + '.ts\n#EXT-X-ENDLIST\n', BASE + 'i.m3u8')), 'url-too-long');
+});
