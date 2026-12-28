@@ -19,10 +19,13 @@ export async function launchExtension({ profile, downloadsPath } = {}) {
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const id = new URL(worker.url()).host;
   const problems = [];
+  // Errors on the extension's own pages. Web pages under test may log whatever they like.
+  const own = (page) => page.url().startsWith(`chrome-extension://${id}/`);
   const watch = (page) => {
-    page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`));
-    page.on('console', (message) => { if (message.type() === 'error') problems.push(`console: ${message.text()}`); });
+    page.on('pageerror', (error) => { if (own(page)) problems.push(`pageerror: ${error.message}`); });
+    page.on('console', (message) => { if (own(page) && message.type() === 'error') problems.push(`console: ${message.text()}`); });
   };
+  worker.on('console', (message) => { if (message.type() === 'error') problems.push(`worker: ${message.text()}`); });
   context.on('page', watch);
   context.pages().forEach(watch);
   return {
