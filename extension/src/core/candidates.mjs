@@ -29,6 +29,8 @@ function normalizeVideo(raw) {
     width: positive(raw.width), height: positive(raw.height), duration: positive(raw.duration),
     rect: { x: finite(raw.rect?.x), y: finite(raw.rect?.y), width: finite(raw.rect?.width), height: finite(raw.rect?.height) },
     visible: raw.visible === true,
+    startedAt: positive(raw.startedAt),
+    previousStartedAt: raw.previousStartedAt === 0 ? 0 : positive(raw.previousStartedAt),
     hints: pick(raw.hints, VIDEO_HINTS),
   };
 }
@@ -68,16 +70,24 @@ const area = (item) => (item.visible ? item.rect.width * item.rect.height : -1);
 
 /** `frames` is one entry per frame: { frameId, result } as the sensor returned it. */
 export function candidatesFromFrames(frames) {
-  const snapshots = frames.map((frame) => ({ frameId: frame.frameId, snapshot: normalizeSnapshot(frame.result) })).filter((frame) => frame.snapshot);
+  // The page identifier assigned by the browser, when given, is what network observations carry too.
+  const snapshots = [];
+  for (const frame of frames) {
+    const snapshot = normalizeSnapshot(frame.result);
+    if (snapshot) snapshots.push({ frameId: frame.frameId, snapshot, documentId: typeof frame.documentId === 'string' ? frame.documentId.slice(0, 64) : snapshot.documentId });
+  }
   const top = snapshots.find((frame) => frame.snapshot.top)?.snapshot ?? null;
   const list = [];
-  for (const { frameId, snapshot } of snapshots) {
+  for (const { frameId, documentId, snapshot } of snapshots) {
     for (const video of snapshot.videos) {
+      const source = classifySource(video);
+      const declared = [video.src, ...video.sources.map((item) => item.src)]
+        .filter((url) => /^https?:\/\//i.test(url) && url.length <= MAX_URL_LENGTH && url !== source.url);
       list.push({
-        key: `${frameId}:${snapshot.documentId}:${video.id}:${video.epoch}`,
-        frameId, documentId: snapshot.documentId, id: video.id, epoch: video.epoch,
+        key: `${frameId}:${documentId}:${video.id}:${video.epoch}`,
+        frameId, documentId, id: video.id, epoch: video.epoch,
         pageUrl: top?.url ?? snapshot.url, frameUrl: snapshot.url,
-        source: classifySource(video),
+        source, declared: [...new Set(declared)], startedAt: video.startedAt, previousStartedAt: video.previousStartedAt,
         width: video.width, height: video.height, duration: video.duration, rect: video.rect, visible: video.visible,
         // Named after the page the user is looking at; the element's own labels ride along.
         hints: { ...(top?.hints ?? snapshot.hints), ...video.hints },

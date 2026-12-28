@@ -6,7 +6,7 @@ is not installed-browser evidence; only the records below are.
 
 | Gate | Question | State |
 |---|---|---|
-| G-detect | Does the content script plus network observation tie the right manifest to the right video? (was G01) | partly measured: element side passes (task 2.1 evidence in the status ledger); network side pending task 2.2 |
+| **G-detect** | Does the content script plus network observation tie the right manifest to the right video? (was G01) | **pass, with a chooser where the page gives no way to tell** (below) |
 | G-transport | Do extension-page and page-context requests work on sites that need a session or an origin check? (was G02) | unrun |
 | G-stage | OPFS staging, checkpoints and reconciliation after the downloads page closes (was G03) | unrun |
 | **G-mux** | In-browser container conversion at 2 GB+ without re-encoding | **pass** (below) |
@@ -17,6 +17,35 @@ is not installed-browser evidence; only the records below are.
 Allowed results: unrun, pass, fail, or needs-user-interaction. A failed gate needs a
 decision record and a tested alternative, or an explicitly incomplete capability.
 No inferred success and no silently skipped gate.
+
+## G-detect — pass with a chooser fallback, 2026-12-29
+
+**Command:** `npm run test:e2e` (`test/e2e/detect.e2e.mjs`, `test/e2e/observe.e2e.mjs`).
+**Browser/OS:** Chromium 161.0.8219.4 from Playwright 1.66.1, new headless mode, macOS
+(Darwin 24.6.0, arm64). **Context:** the unpacked extension with host access to the
+mock site's two origins preset in a copy of the manifest (Chrome's permission prompt
+cannot be pressed by automation). **Site:** local, synthetic.
+
+| Situation | Result |
+|---|---|
+| Video at load, inserted later, declared by `<source>`, in an open shadow root, in a closed shadow root, in a cross-origin frame, hidden, never played | found, each bound to frame, document and load |
+| Page plants its own sensor object | ignored: the sensor runs in the extension's isolated world |
+| Player fed from script (Blob URL), playlist named `.txt` served as `text/plain` | matched by content; variant playlists not offered separately |
+| Responses that only look like playlists (`.m3u8` holding HTML, JSON, plain text) | not offered |
+| Blob `src` beside a declared `<source>` playlist | the declared playlist, other playlists kept as alternatives |
+| Two page-fed players and two playlists in one document | **ambiguous: the user chooses** (nothing in the page ties one to the other) |
+| A file playing while the page loaded a playlist (pre-roll) | **ambiguous**, programme listed first |
+| Playlist arrives after the first look | picked up on the next look |
+| Same element starts another video | earlier candidate stale; the previous playlist is not carried over; the new one is matched when it arrives |
+| Encrypted, live, DRM-protected, multi-period | listed as unsupported with the reason, each in its own frame |
+| Service worker stopped, then a new playlist response | the response woke the worker and was recorded (kept in session storage) |
+| Cost of finding out | no segment requested; a 330 KB file was read with one `Range: bytes=0-65535` request |
+
+Residual limits, recorded not solved: a page that swaps the whole element within about
+ten seconds of the previous playlist request can have that playlist offered until the
+new one arrives (the job is still checked for staleness when it is queued); matching
+relies on Chrome's document ids (Chrome 106+); requests made by a worker or a frame the
+extension may not read are not seen.
 
 ## G-mux — pass, 2026-12-29
 

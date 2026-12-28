@@ -1,0 +1,136 @@
+// The network side of detection. A player fed by the page (a Blob URL) says nothing
+// about where its media comes from; the playlists its page loaded do. Pure: what was
+// observed and what each address turned out to contain are passed in.
+import { MAX_MANIFEST_BYTES, MAX_URL_LENGTH } from './constants.mjs';
+import { dashTracks } from './dash.mjs';
+import { resolveUrl } from './errors.mjs';
+import { describeHls } from './hls.mjs';
+import { sniffManifest } from './sniff.mjs';
+
+export const MAX_OBSERVED_PER_TAB = 40;
+export const MAX_CONTENT_CHECKS = 12;
+// A player may fetch its playlist a little before it attaches to the element.
+const EARLY_MS = 10000;
+const TYPES = ['xmlhttprequest', 'media', 'other', 'object'];
+const NEVER = /^(video|audio|image|font)\/|json|javascript|ecmascript|css|html|wasm/;
+const MAYBE = /^(text\/plain|text\/xml|application\/xml|application\/octet-stream|binary\/octet-stream|application\/x-[\w.+-]+)?$/;
+
+/** Is this response worth remembering? 'manifest' when it says so, 'possible' when it might be. */
+export function relevantResponse({ url, type, method, statusCode, contentType, contentLength }) {
+  if (method !== 'GET' || (statusCode !== 200 && statusCode !== 206) || !TYPES.includes(type)) return null;
+  if (typeof url !== 'string' || url.length > MAX_URL_LENGTH || !/^https?:\/\//i.test(url)) return null;
+  if (typeof contentLength === 'number' && contentLength > MAX_MANIFEST_BYTES) return null;
+  const mime = String(contentType ?? '').split(';')[0].trim().toLowerCase();
+  if (/mpegurl|dash\+xml/.test(mime) || /\.(m3u8|mpd)([?#]|$)/i.test(url)) return 'manifest';
+  if (type !== 'xmlhttprequest' || NEVER.test(mime)) return null;
+  return MAYBE.test(mime) ? 'possible' : null;
+}
+
+/** Add one observation to a tab's bounded memory. Returns the same list when nothing changes. */
+export function noteResponse(list, entry, { max = MAX_OBSERVED_PER_TAB } = {}) {
+  if (list.some((item) => item.url === entry.url && item.documentId === entry.documentId)) return list;
+  const next = [...list, entry];
+  while (next.length > max) {
+    const guess = next.findIndex((item) => item.hint !== 'manifest');
+    next.splice(guess === -1 ? 0 : guess, 1);
+  }
+  return next;
+}
+
+/** What a response body is, if it is a playlist at all. */
+export function describeManifest(text, url) {
+  const sniffed = typeof text === 'string' ? sniffManifest(text) : null;
+  if (!sniffed) return null;
+  if (sniffed === 'dash') {
+    try {
+      return { kind: 'dash', role: 'mpd', duration: dashTracks(text, url).duration ?? null, unsupported: null, children: [] };
+    } catch (error) {
+      return error?.reason && error.reason !== 'not-dash' ? { kind: 'dash', role: 'mpd', duration: null, unsupported: error.reason, children: [] } : null;
+    }
+  }
+  const info = describeHls(text);
+  const children = [];
+  if (sniffed === 'hls-master') {
+    const refer = (reference) => { try { children.push(resolveUrl(reference, url)); } catch { /* an unusable reference is no child */ } };
+    info.variants.forEach((variant) => variant.uri && refer(variant.uri));
+    for (const line of text.split(/\r?\n/)) {
+      const uri = line.startsWith('#EXT-X-MEDIA:') ? /URI="([^"]*)"/.exec(line)?.[1] : null;
+      if (uri) refer(uri);
+    }
+  }
+  return { kind: 'hls', role: sniffed === 'hls-master' ? 'master' : 'media', duration: sniffed === 'hls-media' ? info.duration : null,
+    unsupported: info.unsupported[0] ?? null, children };
+}
+
+const option = (url, described, evidence) => (described
+  ? { url, kind: described.kind, evidence, duration: described.duration, unsupported: described.unsupported }
+  : { url, kind: 'file', evidence, duration: null, unsupported: null });
+
+/**
+ * Which sources a video can be downloaded from.
+ * `observed`: this tab's remembered responses. `described`: address -> describeManifest
+ * result, null when the content was checked and is not a playlist, absent when unchecked.
+ */
+export function resolveOptions(candidate, observed, described, { playersNearby = 0 } = {}) {
+  const { source } = candidate;
+  if (source.state === 'unsupported') return { state: 'unsupported', reason: source.reason, options: [] };
+  const pool = observed.filter((item) => item.documentId === candidate.documentId && described[item.url]);
+  const children = new Set(pool.flatMap((item) => described[item.url].children));
+  const roots = pool.filter((item) => !children.has(item.url));
+  const started = candidate.startedAt ?? null;
+  const before = candidate.previousStartedAt ?? null;
+  // Playlists that could belong to this load: any when its start is unknown; otherwise those
+  // seen once it began, or failing that shortly before, unless an earlier load of the same
+  // element was already running then (they were that load's).
+  const forThisLoad = (items) => {
+    if (started === null) return items;
+    const after = items.filter((item) => item.time >= started);
+    if (after.length) return after;
+    return items.filter((item) => item.time >= started - EARLY_MS && (before === null || item.time < before - EARLY_MS));
+  };
+  const fromNetwork = (items) => items.map((item) => option(item.url, described[item.url], 'observed'));
+
+  let options;
+  if (source.kind === 'url') {
+    const own = option(source.url, described[source.url], 'element');
+    // A plain file in a page that loaded playlists, with no page-fed player to own them, may be a pre-roll.
+    options = own.kind === 'file' && !playersNearby ? [...fromNetwork(roots.filter((item) => item.url !== source.url)), own] : [own];
+  } else {
+    const declared = (candidate.declared ?? []).filter((url) => described[url]).map((url) => option(url, described[url], 'declared'));
+    const taken = new Set(declared.map((item) => item.url));
+    options = [...declared, ...fromNetwork(forThisLoad(roots).filter((item) => !taken.has(item.url)))];
+  }
+
+  const rank = (item) => (item.unsupported ? 4 : 0) + (item.kind === 'file' ? 2 : 0) + (item.evidence === 'declared' ? 0 : 1);
+  options = options.map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || (b.item.duration ?? -1) - (a.item.duration ?? -1) || a.index - b.index).map(({ item }) => item);
+  const usable = options.filter((item) => !item.unsupported);
+  if (!options.length) return { state: 'needs-playback', reason: 'no-source', options };
+  if (!usable.length) return { state: 'unsupported', reason: options[0].unsupported, options };
+  if (usable.length === 1 || usable.filter((item) => item.evidence === 'declared').length === 1) return { state: 'ready', reason: null, options };
+  // The element's length describes what it is playing: useful for a page-fed player, not for a file.
+  const length = source.kind === 'url' ? null : candidate.duration;
+  const same = length ? usable.filter((item) => item.duration !== null && Math.abs(item.duration - length) <= Math.max(1, length * 0.02)) : [];
+  if (same.length === 1) return { state: 'ready', reason: null, options: [same[0], ...options.filter((item) => item !== same[0])] };
+  return { state: 'ambiguous', reason: null, options };
+}
+
+/** Resolve every candidate of a tab. Each result is the candidate plus its state, reason and options. */
+export function resolveAll(candidates, observed, described) {
+  const fed = (item) => item.source.kind === 'blob' || item.source.kind === 'none';
+  return candidates.map((candidate) => ({ ...candidate, ...resolveOptions(candidate, observed, described,
+    { playersNearby: candidates.filter((other) => other !== candidate && other.documentId === candidate.documentId && fed(other)).length }) }));
+}
+
+/** The addresses whose content should be looked at, likeliest first, capped. */
+export function urlsToCheck(candidates, observed, { max = MAX_CONTENT_CHECKS } = {}) {
+  const documents = new Set(candidates.map((item) => item.documentId));
+  const seen = observed.filter((item) => documents.has(item.documentId)).sort((a, b) => b.time - a.time);
+  const urls = [
+    ...candidates.filter((item) => item.source.kind === 'url').map((item) => item.source.url),
+    ...candidates.filter((item) => item.source.kind !== 'url').flatMap((item) => item.declared ?? []),
+    ...seen.filter((item) => item.hint === 'manifest').map((item) => item.url),
+    ...seen.filter((item) => item.hint !== 'manifest').map((item) => item.url),
+  ];
+  return [...new Set(urls)].slice(0, max);
+}

@@ -32,10 +32,16 @@
   function register(video) {
     let entry = known.get(video);
     if (!entry) {
-      entry = { id: `v${nextId += 1}`, epoch: 1 };
+      // `loaded`: a load was already under way before the sensor first saw the element.
+      entry = { id: `v${nextId += 1}`, epoch: 1, startedAt: null, previousStartedAt: null, loaded: video.networkState !== 0 || !!video.currentSrc };
       known.set(video, entry);
       const bump = () => { entry.epoch += 1; changed(); };
-      video.addEventListener('loadstart', bump);
+      video.addEventListener('loadstart', () => {
+        entry.previousStartedAt = entry.startedAt ?? (entry.loaded ? 0 : null);
+        entry.startedAt = Date.now();
+        entry.loaded = true;
+        bump();
+      });
       video.addEventListener('emptied', bump);
       video.addEventListener('loadedmetadata', changed);
     }
@@ -83,7 +89,7 @@
     const rect = video.getBoundingClientRect();
     const shown = rect.width > 0 && rect.height > 0 && (video.checkVisibility ? video.checkVisibility({ visibilityProperty: true }) : true);
     return {
-      id: entry.id, epoch: entry.epoch,
+      id: entry.id, epoch: entry.epoch, startedAt: entry.startedAt, previousStartedAt: entry.previousStartedAt,
       currentSrc: video.currentSrc || '', src: video.getAttribute('src') ? video.src : '',
       sources: [...video.querySelectorAll('source')].slice(0, 16).map((source) => ({ src: source.src || '', type: source.type || '' })),
       hasSrcObject: !!video.srcObject, hasMediaKeys: !!video.mediaKeys, readyState: video.readyState,

@@ -33,7 +33,7 @@ current progress.
 | 1.3 Playwright harness and mock site | **done** | 1.1 | See evidence below |
 | 1.4 design tokens, components, static prototypes | **done** | 1.1 | See evidence below |
 | 2.1 content script detection | **done** | 0.1, 1.3 | See evidence below |
-| 2.2 network observation and matching | pending | 2.1 | None |
+| 2.2 network observation and matching | **done** | 2.1 | See evidence below |
 | 2.3 page list, badge, on-video button | pending | 2.2, 1.4 | None |
 | 2.4 per-site permission flow | pending | 2.1 | None |
 | 3.1 stage store and job store | pending | 0.3, 1.3 | None |

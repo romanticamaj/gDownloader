@@ -49,6 +49,15 @@ export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
     context, id, worker, problems, userDataDir,
     url: (file) => `chrome-extension://${id}/${file}`,
     async open(file) { const page = await context.newPage(); await page.goto(`chrome-extension://${id}/${file}`); return page; },
+    /** Stop the service worker, as Chrome does when it has been idle. Resolves true once it is gone. */
+    async stopWorker(app) {
+      const cdp = await context.newCDPSession(app);
+      const workers = async () => (await cdp.send('Target.getTargets')).targetInfos.filter((target) => target.type === 'service_worker' && target.url.includes(id));
+      for (const target of await workers()) await cdp.send('Target.closeTarget', { targetId: target.targetId });
+      for (let tries = 0; tries < 50 && (await workers()).length; tries += 1) await new Promise((r) => setTimeout(r, 100));
+      const gone = (await workers()).length === 0;
+      return { gone, running: async () => (await workers()).length > 0 };
+    },
     /** Tab id of a web page, as the extension sees it. `app` is any open extension page. */
     async tabId(app, page) {
       await page.bringToFront();

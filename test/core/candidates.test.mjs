@@ -68,3 +68,12 @@ test('what a page reports is bounded and typed before anything else reads it', (
   assert.equal(normalizeSnapshot(null), null);
   assert.equal(normalizeSnapshot({ videos: 'no' }), null);
 });
+
+test('a candidate carries what the network side needs: the browser\'s document id, declared sources and when the load began', () => {
+  const sources = [{ src: 'https://cdn.example/v.m3u8', type: '' }, { src: 'blob:https://site.example/x', type: '' }, { src: 'https://cdn.example/v.m3u8', type: '' }, { src: 'https://cdn.example/' + 'a'.repeat(9000), type: '' }];
+  const [blob, direct] = candidatesFromFrames([{ frameId: 0, documentId: 'CHROME-DOC', result: { documentId: 'own', url: 'https://site.example/', top: true, hints: {},
+    videos: [video({ id: 'v1', currentSrc: 'blob:https://site.example/1', src: 'blob:https://site.example/1', sources, startedAt: 1234.5 }),
+      video({ id: 'v2', currentSrc: 'https://cdn.example/a.mp4', sources: [{ src: 'https://cdn.example/a.mp4', type: '' }, { src: 'https://cdn.example/a.webm', type: '' }], startedAt: 'soon' })] } }]);
+  assert.deepEqual([blob.documentId, blob.key, blob.declared, blob.startedAt], ['CHROME-DOC', '0:CHROME-DOC:v1:1', ['https://cdn.example/v.m3u8'], 1234.5]);
+  assert.deepEqual([direct.declared, direct.startedAt], [['https://cdn.example/a.webm'], null]);
+});
