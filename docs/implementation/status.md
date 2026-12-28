@@ -28,7 +28,7 @@ current progress.
 | 0.1 core: sniff, hls, dash, plan | **done** | — | See evidence below |
 | 0.2 core: identity, naming, estimate | **done** | 0.1 | See evidence below |
 | 0.3 core: job state machine, scheduler | **done** | 0.1 | See evidence below |
-| 1.1 manifest, service worker, app shell | pending | — | None |
+| 1.1 manifest, service worker, app shell | **done** | — | See evidence below |
 | 1.2 package check and build script | pending | 1.1 | None |
 | 1.3 Playwright harness and mock site | pending | 1.1 | None |
 | 1.4 design tokens, components, static prototypes | pending | 1.1 | None |
@@ -104,6 +104,15 @@ never hide pending native/large-file tests behind a green aggregate status.
 - GREEN: `npm test` — 52 core tests pass (100 with the reference suite).
 - Behavior: queued → resolving → downloading → assembling → exporting → completed, with paused, typed waiting, failed and canceled; completion requires a destination receipt; each start is a new epoch and older writers are refused; an export failure resumes at export. Two active jobs, six requests globally, three per job, one assembly, a per-job buffered-byte ceiling, fair round-robin allotment, typed failures (403 is not treated as expiry) and capped finite retries.
 - Not covered: persistence, real concurrency and timing (engine, tasks 3.1–3.3). The limits are starting policy, not measured optima.
+
+### 1.1 manifest, service worker, app shell — 2026-12-29
+
+- Requirements / tests: SEC-01 (no site access at install), QUEUE-03 (downloads page exists as an extension page).
+- Paths: `extension/{manifest.json,sw.js,app.html,panel.html,app.css}`, `extension/_locales`, `extension/icons`, `extension/src/app/{open-app,app-main,panel-main}.mjs`, `scripts/make-icons.mjs`, `test/app/open-app.test.mjs`, `test/e2e/helpers/extension.mjs`, `test/e2e/shell.e2e.mjs`. Removed the placeholder `apps/`, `packages/` and `tests/` folders of the superseded layout.
+- RED: `openApp` unit tests 3/3 failed against a stub. The browser smoke test was shown to fail (0/2) when a page logs an error, then pass again.
+- GREEN: `npm test` 109 pass; `npm run test:e2e` 2 pass — the unpacked extension loads in Chromium 161 (Playwright 1.66.1, headless, macOS arm64) with a running service worker, no page or console errors, `host_permissions` empty, and the panel opens the downloads page once and focuses it on the second request.
+- Permissions requested at install: `storage`, `unlimitedStorage`, `scripting`, `activeTab`, `webRequest`. Optional: `downloads`, `notifications`, and site access per origin.
+- Not covered: the real toolbar popup (the panel page is opened in a tab by the test); any Chrome version other than 161 — `minimum_chrome_version` 122 is taken from API documentation and is untested; visual design (task 1.4).
 
 ## Verification available before task 1.2
 

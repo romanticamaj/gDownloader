@@ -1,17 +1,21 @@
 # Adding a download capability
 
-This guide describes the planned contribution boundary; exact interfaces will
-stabilize after the first extension capability spike.
+This guide describes the contribution boundary of the
+[adopted design](../plans/2026-12-26-extension-design.md). Interfaces are still moving
+while the first version is built.
 
 ## Choose the owning layer
 
 | Change | Owner |
 |---|---|
-| New job state, retry or queue rule | `packages/core` |
-| New manifest syntax or media assembly plan | `packages/media` |
-| Browser capture, request context, OPFS or native download bridge | `apps/extension/src/platform` — planned |
-| Resource list, recovery action or user setting | `apps/extension/src/features` — planned |
-| Reusable accessible control/token | `packages/ui` |
+| New job state, retry or queue rule | `extension/src/core/job.mjs`, `scheduler.mjs` |
+| New manifest syntax or download plan | `extension/src/core/hls.mjs`, `dash.mjs`, `plan.mjs` |
+| Detection, request context, staging, conversion or saving | `extension/src/app/`, with browser objects injected |
+| Page list, downloads page, recovery action or setting | `extension/src/app/` user-interface modules |
+| Visual token or shared control | `extension/app.css` and `extension/DESIGN.md` |
+
+`extension/src/core/` may not name any browser, network or Node API; a test and the
+package check enforce this on the raw text.
 
 Propose a native companion or new package only when a concrete capability needs it.
 

@@ -1,0 +1,5 @@
+{
+  "extName": { "message": "gDownloader — video downloader" },
+  "extDescription": { "message": "Finds the videos on a page, shows what they are, and downloads them to a file you can play. Resumable. No DRM bypass." },
+  "actionTitle": { "message": "Videos on this page" }
+}

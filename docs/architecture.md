@@ -1,5 +1,10 @@
 # Architecture proposal
 
+> Superseded in part: the workspace layout and toolchain below were replaced by the
+> [extension design of 2026-12-26](plans/2026-12-26-extension-design.md) and
+> [ADR 0003](decisions/0003-zero-bundler-extension.md). The lifecycle and trust-boundary
+> sections still apply. This document is rewritten when the first version is complete.
+
 Status: proposed foundation; only the reference experiment is executable today.
 
 The [video experience spec](specs/video-download-experience.md) owns detailed

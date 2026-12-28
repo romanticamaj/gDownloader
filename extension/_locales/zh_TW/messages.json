@@ -1,0 +1,5 @@
+{
+  "extName": { "message": "gDownloader — 影片下載" },
+  "extDescription": { "message": "找出頁面上的影片、顯示格式與大小，下載成可直接播放的檔案。可中斷續傳，不破解 DRM。" },
+  "actionTitle": { "message": "這個頁面的影片" }
+}

@@ -27,17 +27,18 @@ The foundation comes from a successful large HLS download: 2,124 segments, bound
 ## Repository map
 
 ```text
-apps/extension/                  Chrome integration and application UI — planned
-packages/core/                   Browser-independent job model and scheduler — planned
-packages/media/                  Media detection, parsing and assembly plans — planned
-packages/ui/                     Shared UI primitives and tokens — planned
-experiments/browser-hls/         Executable reference prototype
-docs/                           Plans, decisions, research and contributor guides
-tests/                          Cross-package fixture and E2E strategy — planned
-.github/                        Issue and pull-request templates
+extension/                       The unpacked Chrome extension; loaded as-is, no build step — in progress
+extension/src/core/              Pure logic: manifests, plans, identity, naming, jobs, scheduling
+extension/src/app/               Browser-facing modules; browser objects are injected
+extension/vendor/                Third-party files with license and recorded hash
+test/                            Unit tests (node:test), browser tests (Playwright) and capability gates
+scripts/                         Package check, release zip, repository checks
+experiments/                     Executable reference prototypes kept as evidence
+docs/                            Plans, decisions, research and contributor guides
+.github/                         Issue and pull-request templates
 ```
 
-This is a lightweight workspace proposal, not a set of independently published npm packages. The next milestone is a Chrome MV3 capability spike before the product workspace is implemented.
+The extension is under construction: it loads and has a tested core, but it does not download anything yet. Progress and evidence are in the [status ledger](docs/implementation/status.md); the design is in [docs/plans](docs/plans/2026-12-26-extension-design.md).
 
 ## Get started
 

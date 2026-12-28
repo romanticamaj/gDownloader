@@ -20,10 +20,10 @@
 
 | 位置 | 責任 | 目前狀態 |
 |---|---|---|
-| `apps/extension` | Chrome API、側邊欄、背景協調與平台介面 | 規劃 |
-| `packages/core` | 任務狀態、排程、重試與完成條件 | 規劃 |
-| `packages/media` | 媒體判斷、清單解析與組裝計畫 | 規劃 |
-| `packages/ui` | 設計 tokens、共用 UI 與無障礙元件 | 規劃 |
+| `extension` | 未封裝的 Chrome 擴充功能，直接載入、沒有建置步驟 | 進行中，尚不能下載 |
+| `extension/src/core` | 純邏輯：清單、下載計畫、身分比對、命名、工作狀態與排程 | 已有測試 |
+| `extension/src/app` | 面向瀏覽器的模組，瀏覽器物件一律由外部注入 | 進行中 |
+| `test` | 單元測試、瀏覽器測試與能力關卡 | 進行中 |
 | `experiments/browser-hls` | 已跑通的研究原型與測試 | 可執行，尚非產品 |
 | `docs` | 架構、研究、決策、貢獻與發佈規劃 | 已建立 |
 

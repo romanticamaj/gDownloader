@@ -1,0 +1,6 @@
+/* Placeholder shell styles. Task 1.4 replaces this with the design system. */
+:root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+body { margin: 0; }
+body.panel { width: 380px; min-height: 120px; }
+.pane { padding: 12px 16px; }
+.brand { margin: 0; font-size: 16px; }
