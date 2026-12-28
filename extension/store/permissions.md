@@ -19,6 +19,16 @@ No site access is requested at install.
 
 | Permission | Asked when | Why |
 |---|---|---|
-| Access to a site (`http://*/*`, `https://*/*`, granted per site or for all sites) | You choose "Enable on this site" or "All sites" | Automatic detection on that site and downloading with your signed-in session |
+| Access to a site (`http://*/*`, `https://*/*`, granted per site or for all sites) | You choose "Watch this site" in the panel or "Watch all sites" in settings | Automatic detection on that site and downloading with your signed-in session |
 | `downloads` | You choose Chrome's Downloads folder as the destination | Hand the finished file to Chrome and learn when it is saved |
 | `notifications` | You turn on completion notices | Tell you when a download finishes or needs attention |
+
+## What per-site access does and does not cover
+
+Access to one site covers that site's own pages and addresses. A video whose playlist
+is served from another address (a content network) is still found, because the page
+itself lists what it loaded, and is read with an ordinary cross-origin request that
+carries no cookies. Access is given up per site in settings; "all sites" is given up
+as a whole. When access is taken away, the extension forgets what it had noted about
+that site's open tabs and tells the scripts in them to stop.
+

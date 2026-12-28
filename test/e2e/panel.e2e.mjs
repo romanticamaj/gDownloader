@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MOCK_HOSTS, launchExtension, repoRoot } from './helpers/extension.mjs';
+import { MOCK_HOSTS, eventually, launchExtension, repoRoot } from './helpers/extension.mjs';
 import { hasFfmpeg, mediaFixtures } from '../helpers/media-fixtures.mjs';
 import { startSite } from '../helpers/mock-site.mjs';
 import { formatBytes } from '../../extension/src/core/format.mjs';
@@ -155,7 +155,7 @@ test('the badge counts videos, the button appears on the video by itself, and us
     t.site.page('empty', '<p>Nothing here</p>', { title: 'Empty' });
     const { page, tabId } = await t.visit('two');
     const badge = () => t.app.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId);
-    await assert.doesNotReject(() => t.app.waitForFunction(async (id) => (await chrome.action.getBadgeText({ tabId: id })) === '2', tabId, { timeout: 8000 }), 'top frame and inner frame are both counted');
+    assert.equal(await eventually(badge, (text) => text === '2'), '2', 'top frame and inner frame are both counted');
 
     const panel = await t.panel(tabId);
     await settled(panel);
@@ -163,7 +163,7 @@ test('the badge counts videos, the button appears on the video by itself, and us
     await page.bringToFront();
     await page.evaluate(() => { const video = document.createElement('video'); video.muted = true; video.style.cssText = 'width:100px;height:60px'; document.body.append(video); });
     await panel.locator('.video').nth(2).waitFor({ timeout: 8000 });
-    assert.equal(await badge(), '3', 'a video added later is counted, and an open panel shows it');
+    assert.equal(await eventually(badge, (text) => text === '3'), '3', 'a video added later is counted, and an open panel shows it');
 
     // The button is in a closed shadow root: find it the way assistive technology does.
     const cdp = await page.context().newCDPSession(page);
@@ -172,7 +172,7 @@ test('the badge counts videos, the button appears on the video by itself, and us
     assert.equal(buttons.length, 1, 'one button in the top frame: the large video has it, the thumbnail-sized new one does not');
     const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId: buttons[0].backendDOMNodeId });
     await page.mouse.click((model.border[0] + model.border[4]) / 2, (model.border[1] + model.border[5]) / 2);
-    const focus = await t.app.waitForFunction(async (id) => (await chrome.storage.session.get(`focus:${id}`))[`focus:${id}`]?.key, tabId, { timeout: 8000 }).then((handle) => handle.jsonValue());
+    const focus = await eventually(() => t.app.evaluate(async (id) => (await chrome.storage.session.get(`focus:${id}`))[`focus:${id}`]?.key ?? null, tabId), (key) => key !== null);
     assert.match(focus, /^0:[0-9A-F]{32}:v\d+$/, 'frame, Chrome document id and the sensor\'s video id');
 
     const focused = await t.panel(tabId, `&focus=${encodeURIComponent(focus)}`);
@@ -183,7 +183,7 @@ test('the badge counts videos, the button appears on the video by itself, and us
     assert.equal(await focused.evaluate(() => document.activeElement?.closest('.video')?.dataset.focus), 'true', 'keyboard focus starts there');
 
     await page.goto(t.site.url('/p/empty'));
-    await t.app.waitForFunction(async (id) => (await chrome.action.getBadgeText({ tabId: id })) === '', tabId, { timeout: 8000 });
+    assert.equal(await eventually(badge, (text) => text === ''), '', 'a page without videos clears the badge');
     assert.deepEqual(t.ext.problems, []);
   } finally { await t.close(); }
 });

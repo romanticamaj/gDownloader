@@ -1,6 +1,6 @@
 // What can be downloaded from a tab: the page sensor's videos, matched with the
 // playlists the page loaded, each confirmed by looking at its content.
-import { describeManifest, resolveAll, urlsToCheck } from '../core/observed.mjs';
+import { describeManifest, mergeObserved, resolveAll, urlsToCheck } from '../core/observed.mjs';
 import { requestPolicy } from '../core/request-policy.mjs';
 import { readObserved } from './observer.mjs';
 import { playlistText } from './read.mjs';
@@ -9,7 +9,8 @@ import { scanTab } from './scan.mjs';
 export async function resolveTab({ chrome, fetch }, tabId) {
   const scan = await scanTab(chrome, tabId);
   if (!scan.ok) return { ...scan, videos: [] };
-  const observed = await readObserved(chrome, tabId);
+  // Two witnesses of what the page loaded: the browser (only for origins the extension was allowed) and the page itself.
+  const observed = mergeObserved(await readObserved(chrome, tabId), scan.resources ?? []);
   const described = {};
   const seen = new Set(observed.map((item) => item.url));
   // The frame whose markup named an address decides how far that address is trusted.

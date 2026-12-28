@@ -35,7 +35,7 @@ current progress.
 | 2.1 content script detection | **done** | 0.1, 1.3 | See evidence below |
 | 2.2 network observation and matching | **done** | 2.1 | See evidence below |
 | 2.3 page list, badge, on-video button | **done** | 2.2, 1.4 | See evidence below |
-| 2.4 per-site permission flow | pending | 2.1 | None |
+| 2.4 per-site permission flow | **done** | 2.1 | See evidence below |
 | 3.1 stage store and job store | pending | 0.3, 1.3 | None |
 | 3.2 transport | pending | 3.1 | None |
 | 3.3 multi-job engine | pending | 3.2 | None |
@@ -176,6 +176,18 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Not built yet: the Download button is shown but disabled until the engine exists (3.3). The low-space remark is covered by the model test and the gallery, not against a real full disk.
 - Test honesty fixes made on the way: several browser tests drew over a page before its own script had finished, or accepted a plausible intermediate state; `open()` now waits for the page's first draw and the observation test waits for the final picture. One unit test of the old reference experiment (`a broken file transfer resumes…`) failed once under heavy machine load and passed on every re-run; it was not changed.
 - Ledger repair: the evidence blocks for 1.2, 1.3, 1.4, 2.1 and 2.2 were written at the time but never landed in this file, because the helper that inserts them looked for a heading that task 1.2 renamed. They are restored here in task order from the files written then, unchanged.
+
+### 2.4 per-site permission flow — 2026-12-29
+
+- Requirements / tests: SEC-01, VID-01 (permitted frames only), VID-03 (finding the playlist under per-site access); E02, the sender part of E19.
+- Paths: `extension/src/core/site-access.mjs` (patterns, summary), `extension/src/app/site-access.mjs` (ask, list, give up, what follows a grant or removal, which page-script messages are heard), `extension/sw.js`, `extension/src/app/site-scripts.mjs` (`matchOriginAsFallback`), `extension/src/content/page.js` (stand down), `extension/src/content/detect.js` and `core/candidates.mjs`/`core/observed.mjs` (addresses a page loaded, from its resource timing list), `app/scan.mjs`, `app/resolve.mjs`, settings and panel wiring; tests `test/app/site-access.test.mjs`, additions to `test/core/candidates.test.mjs`, `test/core/observed.test.mjs`, `test/app/observer.test.mjs`, `test/e2e/site-access.e2e.mjs`.
+- RED: site access 7/7 against stubs; resources and merging 3/3 against stubs; the resolver test before the merge. In the browser: the per-site test failed with the merge switched off and the self-written-frames test failed without `matchOriginAsFallback` (both re-run to see it); the settings test failed until the page was wired.
+- GREEN: `npm test` 197 pass; `npm run test:e2e` 22 pass, twice in a row (Chromium 161, macOS arm64); `npm run check:ext` PASS (59 files); `python3 scripts/check_repository.py` PASS.
+- Measured, and it changed the design: with access to one site, `webRequest` reports nothing for a playlist that site loads from another origin. The page's resource timing list does. Details under G-detect in the capability evidence.
+- Proved in the browser: per-site access finds, describes and sizes a playlist on another origin, read without cookies; videos in `srcdoc`, `about:blank` and `blob:` frames are counted and listed; the settings page lists the watched sites from Chrome's own record; a removal Chrome refuses is said on the page and the list stays true; a page told to stand down removes its buttons and reports nothing further.
+- Proved with fakes only, listed for the owner's manual check: Chrome's permission prompt (asking for a site, asking for all sites), a real removal and the worker's reaction to it (forgetting that site's tabs, telling their scripts to stop, dropping the registration), and page scripts starting on already-open tabs after a grant. Automation cannot press Chrome's prompt, and the test browser's hosts are install-time access that Chrome will not remove; a binary search for a test switch found none.
+- Limits: under per-site access a playlist on an origin that allows only the site itself to read it is listed as unreadable (the page-side request path is task 3.2). A request made by a worker is in neither witness. One site cannot be dropped while "all sites" is on; the panel sends the user to settings for that.
+- Test honesty: `waitForFunction` with an async predicate returned at once in one test, so a wait that looked like a check was not one; such waits now poll from the test's side (`eventually`) and are followed by an assertion on the value.
 
 ## Reference experiments
 

@@ -1,9 +1,11 @@
 // From what the page sensor reports to a list of download candidates. Pure.
 // Everything in a report is page-controlled, so it is bounded and typed first.
 import { MAX_URL_LENGTH } from './constants.mjs';
+import { relevantResource } from './observed.mjs';
 
 export const MAX_VIDEOS_PER_FRAME = 32;
 const MAX_SOURCES = 16;
+const MAX_RESOURCES = 64;
 const MAX_HINT = 300;
 const PAGE_HINTS = ['pageTitle', 'ogTitle', 'videoObject'];
 const VIDEO_HINTS = ['label', 'title', 'caption'];
@@ -43,6 +45,9 @@ export function normalizeSnapshot(raw) {
     top: raw.top === true,
     hints: pick(raw.hints, PAGE_HINTS),
     videos: raw.videos.slice(0, MAX_VIDEOS_PER_FRAME).map(normalizeVideo).filter(Boolean),
+    // Addresses the page loaded, as its own resource timing list has them.
+    resources: (Array.isArray(raw.resources) ? raw.resources : []).filter((item) => item && typeof item.url === 'string').slice(0, MAX_RESOURCES)
+      .map((item) => ({ url: text(item.url, MAX_URL_LENGTH + 1), type: text(item.type, 24), time: finite(item.time) })),
   };
 }
 
@@ -99,3 +104,23 @@ export function candidatesFromFrames(frames) {
 
 /** A candidate is only good while the same element in the same page still plays the same load. */
 export const isStale = (candidate, current) => !current.some((item) => item.key === candidate.key);
+
+/**
+ * The addresses each frame loaded that could be playlists, in the shape network
+ * observations have. This is what finds a playlist on another origin when the
+ * extension was only allowed the page's own site: the browser reports such a
+ * request to the page, not to the extension.
+ */
+export function resourcesFromFrames(frames) {
+  const list = [];
+  for (const frame of frames) {
+    const snapshot = normalizeSnapshot(frame.result);
+    if (!snapshot) continue;
+    const documentId = typeof frame.documentId === 'string' ? frame.documentId.slice(0, 64) : snapshot.documentId;
+    for (const item of snapshot.resources) {
+      const hint = relevantResource(item);
+      if (hint) list.push({ url: item.url, documentId, frameId: frame.frameId, time: item.time, hint });
+    }
+  }
+  return list;
+}

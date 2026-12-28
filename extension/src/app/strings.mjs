@@ -170,6 +170,8 @@ const en = {
   'settings.sites': 'Sites being watched',
   'settings.sites.none': 'No site is being watched.',
   'settings.sites.all': 'All sites',
+  'settings.sites.allHelp': 'Watching all sites finds videos on every page you open. Chrome asks you to confirm.',
+  'settings.sites.refused': 'Chrome kept this access. It can be changed on the extension\'s details page in Chrome.',
   'settings.storage': 'Temporary space in use',
   'settings.storage.clear': 'Delete parts of removed downloads',
 
@@ -356,6 +358,8 @@ const zh = {
   'settings.sites': '正在留意的網站',
   'settings.sites.none': '目前沒有留意任何網站。',
   'settings.sites.all': '所有網站',
+  'settings.sites.allHelp': '留意所有網站後，你開啟的每個頁面都會找影片。Chrome 會請你確認。',
+  'settings.sites.refused': 'Chrome 保留了這項存取權。可以到 Chrome 的擴充功能詳細資料頁面調整。',
   'settings.storage': '暫存空間用量',
   'settings.storage.clear': '刪除已移除下載的暫存',
 

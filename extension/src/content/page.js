@@ -11,13 +11,16 @@
   let label = LABELS.en;
   let lastCount = -1;
   const drawn = new Map();
+  let stopped = false;
 
   // After the extension is updated or removed, this script lives on without it: every call can throw.
   function send(message) {
+    if (stopped) return;
     try { chrome.runtime.sendMessage(message).catch(() => {}); } catch { /* the extension is gone */ }
   }
 
   function refresh() {
+    if (stopped) return;
     const found = root.detect.elements();
     const present = new Set(found.map((item) => item.element));
     for (const [element, handle] of drawn) {
@@ -32,7 +35,17 @@
     }
   }
 
-  root.detect.subscribe(refresh);
+  const stop = root.detect.subscribe(refresh);
+  // Access to this site was taken away while the page stayed open: remove what was drawn and go quiet.
+  try {
+    chrome.runtime.onMessage.addListener((message, sender) => {
+      if (sender.id !== chrome.runtime.id || message?.type !== 'stand-down' || stopped) return;
+      stopped = true;
+      stop();
+      for (const handle of drawn.values()) handle.remove();
+      drawn.clear();
+    });
+  } catch { /* the extension is gone */ }
   // A page restored from the back/forward cache never reloads: say again what is here.
   addEventListener('pageshow', (event) => { if (event.persisted) { lastCount = -1; refresh(); } });
   addEventListener('pagehide', () => { lastCount = -1; send({ type: 'frame-videos', count: 0 }); });

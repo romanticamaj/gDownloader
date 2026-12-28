@@ -15,5 +15,5 @@ test('scanning installs the sensor in every frame, then reads and classifies wha
 
 test('a page the extension may not read is reported as such, not as "no videos"', async () => {
   const chrome = { scripting: { async executeScript() { throw new Error('Cannot access contents of the page. Extension manifest must request permission to access the respective host.'); } } };
-  assert.deepEqual(await scanTab(chrome, 3), { ok: false, reason: 'no-access', candidates: [] });
+  assert.deepEqual(await scanTab(chrome, 3), { ok: false, reason: 'no-access', candidates: [], resources: [] });
 });

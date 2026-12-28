@@ -51,6 +51,18 @@ a declared source) is handed to a script player; a playlist fetched before that
 hand-over is then counted as the earlier load's and the video is listed as waiting for
 playback rather than matched on a guess.
 
+Measured for per-site access (2026-12-29, Chromium 161, access to `http://127.0.0.1/*`
+only, playlist served from `http://localhost`): the browser reported the same-origin
+playlist to the extension and nothing for the other origin; the page's own resource
+timing list, read by the sensor, named both with their start times. The sensor therefore
+reports script-fetched addresses and playlist-named ones (bounded to 64 per frame), and
+they are merged with what the browser observed. Reading such a playlist from the
+extension is an ordinary cross-origin request: it works where the other origin allows
+any requester and fails where it allows only the site; the fallback for that (asking
+through the page) belongs to G-transport and is not built yet. Frames a page writes
+itself (`srcdoc`, `about:blank`, `blob:`) get the page script only with
+`matchOriginAsFallback`; without it the badge stayed empty in the same test.
+
 Looking before the user asks is deliberately narrow (`extension/src/core/request-policy.mjs`):
 the user's session is sent only to the origin of the frame that holds the video; an
 address on another origin is read only if the browser was seen loading that exact

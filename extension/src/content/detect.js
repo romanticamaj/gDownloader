@@ -9,10 +9,12 @@
   const MAX_VIDEOS = 32;
   const MAX_ELEMENTS = 50000;
   const MAX_JSON_LD = 200000;
+  const MAX_RESOURCES = 64;
   const documentId = crypto.randomUUID();
   const known = new WeakMap();
   const watchedRoots = new WeakSet();
   const subscribers = new Set();
+  const resources = [];
   let nextId = 0;
   let pending = null;
 
@@ -99,6 +101,29 @@
     };
   }
 
+  // What this page loaded, from its own resource timing list. This is the only place a
+  // playlist on another origin shows up when the extension was allowed this site alone.
+  // Bounded: the newest are kept, and names that look like playlists outlive the rest.
+  const playlistName = (url) => /\.(m3u8|mpd)([?#]|$)/i.test(url);
+  // Media parts and page assets, which a playing page loads by the hundred.
+  const plainlyNot = (url) => /\.(ts|m4s|mp4|m4a|aac|mp3|webm|js|mjs|css|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|html?|vtt|key|wasm|map)([?#]|$)/i.test(url);
+  function noteResources(entries) {
+    for (const entry of entries) {
+      const type = entry.initiatorType;
+      if (typeof entry.name !== 'string' || entry.name.length > 4096 || !/^https?:/i.test(entry.name)) continue;
+      if (!playlistName(entry.name) && ((type !== 'fetch' && type !== 'xmlhttprequest') || plainlyNot(entry.name))) continue;
+      if (resources.some((item) => item.url === entry.name)) continue;
+      resources.push({ url: entry.name, type, time: performance.timeOrigin + entry.startTime });
+      if (resources.length > MAX_RESOURCES) {
+        const guess = resources.findIndex((item) => !playlistName(item.url));
+        resources.splice(guess === -1 ? 0 : guess, 1);
+      }
+    }
+  }
+  try {
+    new PerformanceObserver((list) => noteResources(list.getEntries())).observe({ type: 'resource', buffered: true });
+  } catch { /* no timing list: the browser's own observation is all there is */ }
+
   root.detect = {
     /** Everything this frame knows right now, as plain data. */
     snapshot() {
@@ -108,6 +133,7 @@
         documentId, url: location.href, top: window === window.top,
         hints: { pageTitle: text(document.title), ogTitle: text(document.querySelector('meta[property="og:title"]')?.content), videoObject: videoObjectName() },
         videos: videos.map(describe),
+        resources: resources.slice(),
       };
     },
     /** The video elements themselves, for scripts in this same world that draw on them. */

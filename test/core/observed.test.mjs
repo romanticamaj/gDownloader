@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeManifest, noteResponse, relevantResponse, resolveAll, resolveOptions, urlsToCheck } from '../../extension/src/core/observed.mjs';
+import { describeManifest, mergeObserved, noteResponse, relevantResource, relevantResponse, resolveAll, resolveOptions, urlsToCheck } from '../../extension/src/core/observed.mjs';
 
 const response = (extra = {}) => ({ url: 'https://cdn.example/v/list', type: 'xmlhttprequest', method: 'GET', statusCode: 200, contentType: '', contentLength: null, ...extra });
 const MASTER = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="en",URI="audio/en.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,AUDIO="a"\nhi/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nlow.m3u8\n';
@@ -160,4 +160,30 @@ test('a master playlist cannot make the description grow without bound', () => {
   const described = describeManifest(many, 'https://cdn.example/m.m3u8');
   assert.equal(described.children.length, 256);
   assert.equal(new Set(described.children).size, 256, 'no repeats');
+});
+
+test('a loaded address is worth a look when it is named like a playlist or was fetched by script and is not plainly something else', () => {
+  const kind = (url, type = 'fetch') => relevantResource({ url, type });
+  assert.equal(kind('https://cdn.example/v/master.m3u8?sig=1'), 'manifest');
+  assert.equal(kind('https://cdn.example/v/a.MPD', 'video'), 'manifest');
+  assert.equal(kind('https://cdn.example/v/list', 'xmlhttprequest'), 'possible');
+  assert.equal(kind('https://cdn.example/v/list.txt'), 'possible');
+  assert.equal(kind('https://cdn.example/play.php?id=3'), 'possible');
+  for (const name of ['seg-1.ts', 'chunk.m4s', 'clip.mp4', 'a.m4a', 'a.aac', 'app.js', 'app.css', 'data.json', 'p.png', 'p.jpg', 'p.webp', 'f.woff2', 'index.html', 'subs.vtt', 'k.key', 'a.wasm', 'x.svg', 'x.gif', 'm.map', 'f.ico']) {
+    assert.equal(kind(`https://cdn.example/${name}?v=2`), null, name);
+  }
+  for (const type of ['img', 'script', 'link', 'css', 'navigation', 'iframe', 'beacon', 'video', 'audio', 'other', '']) assert.equal(kind('https://cdn.example/v/list', type), null, type);
+  assert.equal(kind('blob:https://site.example/1'), null);
+  assert.equal(kind('https://cdn.example/' + 'a'.repeat(9000) + '.m3u8'), null);
+  assert.equal(kind(42), null);
+});
+
+test('what the page reports and what the browser observed are one list, without repeats and within the same bound', () => {
+  const seenByBrowser = [{ url: 'https://site.example/own.m3u8', documentId: 'D', frameId: 0, time: 100, hint: 'manifest' }];
+  const seenByPage = [{ url: 'https://site.example/own.m3u8', documentId: 'D', frameId: 0, time: 99, hint: 'manifest' }, { url: 'https://cdn.example/far.m3u8', documentId: 'D', frameId: 0, time: 120, hint: 'manifest' }];
+  assert.deepEqual(mergeObserved(seenByBrowser, seenByPage).map((item) => [item.url, item.time]), [['https://site.example/own.m3u8', 100], ['https://cdn.example/far.m3u8', 120]]);
+  const many = Array.from({ length: 100 }, (_, i) => ({ url: `https://cdn.example/${i}`, documentId: 'D', frameId: 0, time: i, hint: 'possible' }));
+  const merged = mergeObserved(seenByBrowser, [...many, seenByPage[1]]);
+  assert.equal(merged.length, 40);
+  assert.ok(merged.some((item) => item.url === 'https://cdn.example/far.m3u8') && merged.some((item) => item.url === 'https://site.example/own.m3u8'), 'guesses are shed before playlists');
 });

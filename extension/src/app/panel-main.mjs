@@ -5,6 +5,7 @@ import { panelVideos } from '../core/panel-model.mjs';
 import { describeOption } from './describe.mjs';
 import { loadPrefs, resolveMode } from './prefs.mjs';
 import { resolveTab } from './resolve.mjs';
+import { unwatchSite, watchSite } from './site-access.mjs';
 import { renderPanel } from './view/panel.mjs';
 
 const LOOKS_AT_ONCE = 3;
@@ -108,6 +109,15 @@ async function refresh() {
 
 function act(action, detail) {
   if (action === 'open-app') chrome.runtime.sendMessage({ type: 'open-app' });
+  // Chrome closes the toolbar panel while it asks; the worker starts the page scripts once the answer is yes.
+  // Opened as a window, this page survives the question and shows the new state itself.
+  else if (action === 'watch') watchSite(chrome, tab.url).then((result) => { if (result.granted) location.reload(); }, () => {});
+  else if (action === 'unwatch') {
+    unwatchSite(chrome, new URL(tab.url).hostname).then((result) => {
+      // Under "all sites" one site cannot be dropped alone: that choice lives in settings.
+      if (result.removed) location.reload(); else chrome.runtime.sendMessage({ type: 'open-app', route: 'settings' });
+    }, () => {});
+  }
   else if (action === 'rename') names.set(detail.id, detail.fileName);
   else if (action === 'choose-variant') { variants.set(detail.id, detail.variant); names.delete(detail.id); lookAtAll(); }
   else if (action === 'choose-source') {

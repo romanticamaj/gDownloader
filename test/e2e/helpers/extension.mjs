@@ -88,3 +88,13 @@ export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
     },
   };
 }
+
+/** Poll from the test's side until `check(value)` holds; returns the last value either way, for the assertion that follows. */
+export async function eventually(read, check, ms = 8000) {
+  let value;
+  for (const end = Date.now() + ms; ;) {
+    value = await read();
+    if (check(value) || Date.now() > end) return value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}

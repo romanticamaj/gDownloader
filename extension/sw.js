@@ -4,25 +4,30 @@ import { installBadge } from './src/app/badge.mjs';
 import { installObserver } from './src/app/observer.mjs';
 import { openApp } from './src/app/open-app.mjs';
 import { openPanel } from './src/app/open-panel.mjs';
+import { installSiteAccess, senderAllowed } from './src/app/site-access.mjs';
 import { syncSiteScripts } from './src/app/site-scripts.mjs';
 
 // Listeners are registered at the top level so a restarted worker keeps receiving events.
 installObserver(chrome);
 const badge = installBadge(chrome);
+installSiteAccess(chrome);
 
 const sync = () => { syncSiteScripts(chrome).catch((error) => console.warn('page scripts:', String(error?.message || error))); };
 chrome.runtime.onInstalled.addListener(sync);
 chrome.runtime.onStartup.addListener(sync);
-chrome.permissions.onAdded.addListener(sync);
-chrome.permissions.onRemoved.addListener(sync);
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return undefined;
-  if (badge.handle(message, sender)) return undefined;
+  // From a page script. A page left open after its site was un-allowed still runs the script; it is no longer heard.
+  if (message?.type === 'frame-videos') {
+    senderAllowed(chrome, sender).then((allowed) => { if (allowed) badge.handle(message, sender); });
+    return undefined;
+  }
   if (message?.type === 'open-panel') {
     // From the button on a video. The key names the frame, Chrome's own id for its page, and the sensor's id.
     if (typeof sender.tab?.id !== 'number' || typeof message.video !== 'string' || !/^v\d{1,6}$/.test(message.video)) return undefined;
-    openPanel(chrome, { tabId: sender.tab.id, windowId: sender.tab.windowId, focus: `${sender.frameId}:${sender.documentId}:${message.video}` })
+    senderAllowed(chrome, sender)
+      .then((allowed) => (allowed ? openPanel(chrome, { tabId: sender.tab.id, windowId: sender.tab.windowId, focus: `${sender.frameId}:${sender.documentId}:${message.video}` }) : { error: 'not-allowed' }))
       .then(respond, (error) => respond({ error: String(error?.message || error) }));
     return true;
   }

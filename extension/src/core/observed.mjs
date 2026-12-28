@@ -139,3 +139,20 @@ export function urlsToCheck(candidates, observed, { max = MAX_CONTENT_CHECKS } =
   ];
   return [...new Set(urls)].slice(0, max);
 }
+
+// Names that are plainly something other than a playlist.
+const NOT_A_PLAYLIST = /\.(ts|m4s|mp4|m4v|m4a|aac|mp3|webm|mov|js|mjs|css|json|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|html?|vtt|srt|key|wasm|map)$/i;
+
+/** The same question for an address from a page's resource timing list, which has no content type. */
+export function relevantResource({ url, type }) {
+  if (typeof url !== 'string' || url.length > MAX_URL_LENGTH || !/^https?:\/\//i.test(url)) return null;
+  const path = url.split(/[?#]/)[0];
+  if (/\.(m3u8|mpd)$/i.test(path)) return 'manifest';
+  if (type !== 'fetch' && type !== 'xmlhttprequest') return null;
+  return NOT_A_PLAYLIST.test(path) ? null : 'possible';
+}
+
+/** One bounded list from what the browser observed and what the pages reported; the browser's entry wins. */
+export function mergeObserved(observed, reported) {
+  return reported.reduce((list, entry) => noteResponse(list, entry), observed);
+}

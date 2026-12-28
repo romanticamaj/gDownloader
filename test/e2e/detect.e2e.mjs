@@ -135,7 +135,7 @@ test('without access to the site nothing is injected and the scan says so', { sk
     const page = await t.ext.context.newPage();
     await page.goto(t.site.url('/p/plain'));
     const tabId = await t.ext.tabId(t.app, page);
-    assert.deepEqual(await scan(t.app, tabId), { ok: false, reason: 'no-access', candidates: [] });
+    assert.deepEqual(await scan(t.app, tabId), { ok: false, reason: 'no-access', candidates: [], resources: [] });
     assert.deepEqual(t.ext.problems, []);
   } finally { await t.close(); }
 });
