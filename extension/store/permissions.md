@@ -31,4 +31,3 @@ itself lists what it loaded, and is read with an ordinary cross-origin request t
 carries no cookies. Access is given up per site in settings; "all sites" is given up
 as a whole. When access is taken away, the extension forgets what it had noted about
 that site's open tabs and tells the scripts in them to stop.
-
