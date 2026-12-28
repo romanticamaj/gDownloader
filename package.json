@@ -3,8 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\" \"experiments/*/*.test.cjs\"",
     "gate:mux": "node test/gates/g-mux/run.mjs"
   },
   "devDependencies": {

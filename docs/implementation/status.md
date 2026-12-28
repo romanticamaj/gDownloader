@@ -25,7 +25,7 @@ current progress.
 | Task | State | Depends on | Evidence |
 |---|---|---|---|
 | G-mux measurement (Chromium, 2 GB+) | **done** — pass | — | [capability evidence](capability-evidence.md), [ADR 0004](../decisions/0004-container-conversion.md) |
-| 0.1 core: sniff, hls, dash, plan | pending | — | None |
+| 0.1 core: sniff, hls, dash, plan | **done** | — | See evidence below |
 | 0.2 core: identity, naming, estimate | pending | 0.1 | None |
 | 0.3 core: job state machine, scheduler | pending | 0.1 | None |
 | 1.1 manifest, service worker, app shell | pending | — | None |
@@ -75,6 +75,17 @@ Remaining limitations / dependency gate / next ready task:
 Mark completed only after its real gate passes. A test runner import error is not
 TDD RED. Mocked browser APIs are unit evidence only. Record failures by name and
 never hide pending native/large-file tests behind a green aggregate status.
+
+## Task evidence
+
+### 0.1 core: sniff, hls, dash, plan — 2026-12-29
+
+- Requirements / tests: VID-03, VID-06 (recognition by content), ASM/SEC limits; informs E20, E21.
+- Paths: `extension/src/core/{errors,constants,select,sniff,hls,dash,plan}.mjs`, `scripts/lib/core-purity.mjs`, `test/core/{sniff,hls,dash,plan,purity}.test.mjs`.
+- RED: `node --test "test/**/*.test.mjs"` against empty stubs — 23 of 24 failed on assertions (undefined results, missing rejections).
+- GREEN: same command — 24/24. The planner tests are the experiment's own cases moved to ES modules; new cases: `describeHls` separates handled features from refused layouts, `buildPlan` loads child playlists through an injected reader, non-http(s) resources are refused, core purity is checked on raw text.
+- Broader: `npm test` (core plus the 48 reference tests) passes on macOS, Node 22.
+- Not covered: no network, storage or browser behavior; `experiments/` is unchanged and still the reference.
 
 ## Verification available before task 1.2
 
