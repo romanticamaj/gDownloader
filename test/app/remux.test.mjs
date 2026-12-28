@@ -135,3 +135,18 @@ test('E24: 324 staged parts, eight of them overlapping the part before, become o
   assert.ok(corrections.largestSeconds > 0.02 && corrections.largestSeconds < 0.04, `about 30 ms, saw ${corrections.largestSeconds}`);
   assert.deepEqual([durationMatches, tracksAgree, report.layout], [true, true, 'reserve']);
 });
+
+test('the room kept for the index is bounded by what the input could hold: a file that claims an absurd length is written in the layout that reserves nothing', { skip }, async () => {
+  const data = joined('hls-ts', /^seg-\d+\.ts$/);
+  const reserved = [];
+  // A library whose tracks claim to last three thousand years.
+  const lying = { ...lib, Input: class extends lib.Input {
+    async getPrimaryVideoTrack() { const track = await super.getPrimaryVideoTrack(); track.computeDuration = async () => 1e11; return track; }
+  }, Mp4OutputFormat: class extends lib.Mp4OutputFormat { constructor(options) { super(options); reserved.push(options.fastStart); } } };
+  const out = sink();
+  const report = await remux({ lib: lying, inputs: [input(data)], sink: out });
+  assert.deepEqual([report.layout, reserved, out.resets], ['fragmented', ['reserve', 'fragmented'], 1]);
+  const info = probe(out.save('bounded.mp4'));
+  assert.deepEqual([info.video.packets, info.audio.packets], [360, 564]);
+  assert.ok(info.bytes < data.length * 1.2, 'no space was set aside for packets that cannot exist');
+});

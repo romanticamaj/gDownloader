@@ -9,6 +9,10 @@ import { createTimelineGuard, summarizeAssembly } from '../core/assembly.mjs';
 const AHEAD_SECONDS = 5;
 const REPORT_EVERY = 64;
 const SAMPLE_PACKETS = 200;
+// Bounds on the index space reserved at the head. A file states its own length and that statement is not trusted:
+// a track cannot have more packets than its input has room for (taken as 16 bytes each), nor more than this many.
+const MAX_RESERVED_PACKETS = 20_000_000;
+const MIN_PACKET_BYTES = 16;
 
 export const remuxError = (kind, detail = null) => Object.assign(new Error(detail ? `${kind}: ${detail}` : kind), { kind, detail });
 const text = (error) => String(error?.message ?? error).slice(0, 200);
@@ -73,8 +77,9 @@ async function attempt(layout, { lib, inputs, sink, audioOnly, expectVideo, expe
     if (layout === 'reserve') {
       const rate = (await entry.track.computePacketStats(SAMPLE_PACKETS)).averagePacketRate;
       const room = estimate ? estimate(entry) : Math.ceil(rate * duration * 1.1) + 1000;
-      // No figure to reserve by: use the layout that needs none.
-      if (!Number.isFinite(room) || room <= 0) throw remuxError('reserve-exceeded');
+      // No figure to reserve by, or one the input could not possibly fill: use the layout that needs none.
+      const most = Math.min(MAX_RESERVED_PACKETS, Math.ceil(inputs.reduce((sum, source) => sum + source.size, 0) / MIN_PACKET_BYTES));
+      if (!Number.isFinite(room) || room <= 0 || room > most) throw remuxError('reserve-exceeded');
       meta.maximumPacketCount = room;
       entry.room = room;
     }
