@@ -27,7 +27,7 @@ current progress.
 | G-mux measurement (Chromium, 2 GB+) | **done** — pass | — | [capability evidence](capability-evidence.md), [ADR 0004](../decisions/0004-container-conversion.md) |
 | 0.1 core: sniff, hls, dash, plan | **done** | — | See evidence below |
 | 0.2 core: identity, naming, estimate | **done** | 0.1 | See evidence below |
-| 0.3 core: job state machine, scheduler | pending | 0.1 | None |
+| 0.3 core: job state machine, scheduler | **done** | 0.1 | See evidence below |
 | 1.1 manifest, service worker, app shell | pending | — | None |
 | 1.2 package check and build script | pending | 1.1 | None |
 | 1.3 Playwright harness and mock site | pending | 1.1 | None |
@@ -95,6 +95,15 @@ never hide pending native/large-file tests behind a green aggregate status.
 - GREEN: `npm test` — 39 core tests pass (87 with the reference suite).
 - Behavior: layout identity is the shape of the plan (paths below the directory shared by a track's resources, byte ranges, rendition, duration), independent of signatures in query, host or any directory; reuse needs an equal layout and a matching content probe. Titles are ranked by how closely they belong to the video; identifiers are not titles; names are sanitized for Windows, macOS and Linux and reserved case-insensitively. Estimates state their basis; unknown stays null.
 - Not covered: hashing and the actual content probe (engine, task 3.x); DOM extraction of title candidates (task 2.3).
+
+### 0.3 core: job state machine, scheduler — 2026-12-29
+
+- Requirements / tests: VID-05, QUEUE-01/02, LEASE-03; pure parts of E06, E09, E14.
+- Paths: `extension/src/core/{job,scheduler}.mjs`, `test/core/{job,scheduler}.test.mjs`.
+- RED: 13 of 13 new tests failed against empty stubs.
+- GREEN: `npm test` — 52 core tests pass (100 with the reference suite).
+- Behavior: queued → resolving → downloading → assembling → exporting → completed, with paused, typed waiting, failed and canceled; completion requires a destination receipt; each start is a new epoch and older writers are refused; an export failure resumes at export. Two active jobs, six requests globally, three per job, one assembly, a per-job buffered-byte ceiling, fair round-robin allotment, typed failures (403 is not treated as expiry) and capped finite retries.
+- Not covered: persistence, real concurrency and timing (engine, tasks 3.1–3.3). The limits are starting policy, not measured optima.
 
 ## Verification available before task 1.2
 
