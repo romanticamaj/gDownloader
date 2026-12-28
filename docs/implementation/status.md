@@ -26,7 +26,7 @@ current progress.
 |---|---|---|---|
 | G-mux measurement (Chromium, 2 GB+) | **done** — pass | — | [capability evidence](capability-evidence.md), [ADR 0004](../decisions/0004-container-conversion.md) |
 | 0.1 core: sniff, hls, dash, plan | **done** | — | See evidence below |
-| 0.2 core: identity, naming, estimate | pending | 0.1 | None |
+| 0.2 core: identity, naming, estimate | **done** | 0.1 | See evidence below |
 | 0.3 core: job state machine, scheduler | pending | 0.1 | None |
 | 1.1 manifest, service worker, app shell | pending | — | None |
 | 1.2 package check and build script | pending | 1.1 | None |
@@ -86,6 +86,15 @@ never hide pending native/large-file tests behind a green aggregate status.
 - GREEN: same command — 24/24. The planner tests are the experiment's own cases moved to ES modules; new cases: `describeHls` separates handled features from refused layouts, `buildPlan` loads child playlists through an injected reader, non-http(s) resources are refused, core purity is checked on raw text.
 - Broader: `npm test` (core plus the 48 reference tests) passes on macOS, Node 22.
 - Not covered: no network, storage or browser behavior; `experiments/` is unchanged and still the reference.
+
+### 0.2 core: identity, naming, estimate — 2026-12-29
+
+- Requirements / tests: IDENTITY-01, RESUME-02, NAME-01/02, INFO-01/02; pure parts of E07, E21, E23.
+- Paths: `extension/src/core/{identity,naming,estimate}.mjs`, `test/core/{identity,naming,estimate}.test.mjs`.
+- RED: against empty stubs 14 of 15 new tests failed on assertions; the remaining one compared two undefined values and was strengthened to assert the key's content.
+- GREEN: `npm test` — 39 core tests pass (87 with the reference suite).
+- Behavior: layout identity is the shape of the plan (paths below the directory shared by a track's resources, byte ranges, rendition, duration), independent of signatures in query, host or any directory; reuse needs an equal layout and a matching content probe. Titles are ranked by how closely they belong to the video; identifiers are not titles; names are sanitized for Windows, macOS and Linux and reserved case-insensitively. Estimates state their basis; unknown stays null.
+- Not covered: hashing and the actual content probe (engine, task 3.x); DOM extraction of title candidates (task 2.3).
 
 ## Verification available before task 1.2
 
