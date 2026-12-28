@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { listStages, openStage, removeStage } from '../../extension/src/app/stage-store.mjs';
+import { fakeDirectory } from '../helpers/fake-opfs.mjs';
+
+const bytes = (n, fill = 1) => new Uint8Array(n).fill(fill);
+async function* chunks(...parts) { for (const part of parts) yield part; }
+const begin = async (root, id = 'job-1', epoch = 1) => { const stage = await openStage(root, id); await stage.begin({ epoch, planKey: 'plan-a' }); return stage; };
+const text = async (file) => new TextDecoder().decode(await file.arrayBuffer());
+
+test('a unit is committed only once it is completely written, and can be read back', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  assert.deepEqual(await stage.write({ track: 0, unit: 3, epoch: 1 }, chunks(bytes(1000), bytes(500, 2))), { bytes: 1500 });
+  await stage.write({ track: 1, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  assert.deepEqual(stage.committed(), { 0: [3], 1: [0] });
+  assert.equal(stage.bytes(), 1510);
+  const file = await stage.read(0, 3);
+  assert.equal(file.size, 1500);
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer()).subarray(998, 1002)], [1, 1, 2, 2]);
+  await assert.rejects(() => stage.read(0, 4), /not staged/);
+});
+
+test('a write that fails or is cut off leaves nothing behind, and says what kind of failure it was', async () => {
+  const root = fakeDirectory({ quota: 1200 });
+  const stage = await begin(root);
+  async function* broken() { yield bytes(100); throw new Error('connection reset'); }
+  await assert.rejects(() => stage.write({ track: 0, unit: 0, epoch: 1 }, broken()), /connection reset/);
+  await assert.rejects(() => stage.write({ track: 0, unit: 1, epoch: 1 }, chunks(bytes(100)), { expectedBytes: 150 }), (error) => error.kind === 'truncated');
+  await assert.rejects(() => stage.write({ track: 0, unit: 2, epoch: 1 }, chunks(bytes(900), bytes(900))), (error) => error.kind === 'quota');
+  assert.deepEqual(stage.committed(), {});
+  assert.equal(root.state.openWriters, 0, 'no writer is left open');
+  await stage.write({ track: 0, unit: 2, epoch: 1 }, chunks(bytes(900)));
+  assert.deepEqual(stage.committed(), { 0: [2] }, 'the store is usable after a failure');
+});
+
+test('a writer from an earlier start of the job cannot commit', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  async function* slow() { yield bytes(10); await gate; yield bytes(10); }
+  const old = stage.write({ track: 0, unit: 0, epoch: 1 }, slow());
+  await stage.begin({ epoch: 2, planKey: 'plan-a' });
+  release();
+  await assert.rejects(old, (error) => error.kind === 'stale');
+  await assert.rejects(() => stage.write({ track: 0, unit: 1, epoch: 1 }, chunks(bytes(10))), (error) => error.kind === 'stale');
+  assert.deepEqual(stage.committed(), {});
+  await stage.write({ track: 0, unit: 0, epoch: 2 }, chunks(bytes(5)));
+  assert.deepEqual(stage.committed(), { 0: [0] });
+});
+
+test('after a restart only checkpointed units of the right size are kept; orphans and cut files are removed', async () => {
+  const root = fakeDirectory();
+  const first = await begin(root);
+  for (let unit = 0; unit < 5; unit += 1) await first.write({ track: 0, unit, epoch: 1 }, chunks(bytes(100 + unit)));
+  await first.checkpoint();
+  // Written and closed, but the page went away before the next checkpoint.
+  await first.write({ track: 0, unit: 5, epoch: 1 }, chunks(bytes(100)), { checkpoint: false });
+  const dir = await (await (await root.getDirectoryHandle('stage')).getDirectoryHandle('job-1')).getDirectoryHandle('t0');
+  await dir.removeEntry('2');           // a part that went missing
+  dir.plant('3', bytes(40));            // a part cut short
+  dir.plant('9.crswap', bytes(7));      // what an interrupted writer can leave
+  const again = await openStage(root, 'job-1');
+  const report = await again.reconcile();
+  assert.deepEqual(report, { kept: 3, dropped: [[0, 2], [0, 3]], orphans: 3 });
+  assert.deepEqual(again.committed(), { 0: [0, 1, 4] });
+  assert.deepEqual(dir.names(), ['0', '1', '4'], 'unit 5 (no checkpoint), the cut part and the leftover are gone');
+  assert.deepEqual(again.meta(), { epoch: 1, planKey: 'plan-a' });
+  const fresh = await openStage(root, 'job-1');
+  assert.deepEqual((await fresh.reconcile()).dropped, [], 'reconciling is stable');
+});
+
+test('a damaged or foreign checkpoint means nothing is trusted', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  await stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  const job = await (await root.getDirectoryHandle('stage')).getDirectoryHandle('job-1');
+  job.plant('index.json', new TextEncoder().encode('{"version":1,"units":{"0":{"0":"big"}}'));
+  const again = await openStage(root, 'job-1');
+  assert.deepEqual(await again.reconcile(), { kept: 0, dropped: [], orphans: 1 });
+  assert.deepEqual(again.committed(), {});
+  assert.deepEqual(again.meta(), { epoch: 0, planKey: null });
+});
+
+test('starting over with a different plan clears what was staged; the same plan keeps it', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  await stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  await stage.begin({ epoch: 2, planKey: 'plan-a' });
+  assert.deepEqual(stage.committed(), { 0: [0] });
+  await stage.begin({ epoch: 3, planKey: 'plan-b' });
+  assert.deepEqual(stage.committed(), {});
+  assert.equal(stage.bytes(), 0);
+  await assert.rejects(() => stage.begin({ epoch: 2, planKey: 'plan-b' }), /epoch/);
+});
+
+test('stages are listed and removed by job, and odd names cannot escape the stage folder', async () => {
+  const root = fakeDirectory();
+  await (await begin(root, 'a')).write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  await begin(root, 'b');
+  assert.deepEqual(await listStages(root), ['a', 'b']);
+  await removeStage(root, 'a');
+  await removeStage(root, 'never-there');
+  assert.deepEqual(await listStages(root), ['b']);
+  for (const id of ['../x', 'a/b', '', '.', 'x'.repeat(200), 7]) await assert.rejects(() => openStage(root, id), /job id/);
+  const stage = await openStage(root, 'b');
+  for (const where of [{ track: -1, unit: 0 }, { track: 0, unit: 1.5 }, { track: '0', unit: 0 }, { track: 0, unit: 1e9 }]) {
+    await assert.rejects(() => stage.write({ ...where, epoch: 1 }, chunks(bytes(1))), /unit/);
+  }
+});
+
+test('the checkpoint is written every few units, not after each one', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  const job = await (await root.getDirectoryHandle('stage')).getDirectoryHandle('job-1');
+  const saved = async () => Object.keys(JSON.parse(await text(await (await job.getFileHandle('index.json')).getFile())).units[0] ?? {}).length;
+  for (let unit = 0; unit < 20; unit += 1) await stage.write({ track: 0, unit, epoch: 1 }, chunks(bytes(10)));
+  assert.equal(await saved(), 16, 'one checkpoint for the first sixteen');
+  await stage.checkpoint();
+  assert.equal(await saved(), 20);
+});
+
+test('a checkpoint that cannot be written is reported, and the earlier checkpoint stays in force', async () => {
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  await stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  await stage.checkpoint();
+  await stage.write({ track: 0, unit: 1, epoch: 1 }, chunks(bytes(10)), { checkpoint: false });
+  root.state.failNextClose = true;
+  await assert.rejects(() => stage.checkpoint());
+  const again = await openStage(root, 'job-1');
+  assert.deepEqual((await again.reconcile()), { kept: 1, dropped: [], orphans: 1 });
+  await stage.checkpoint();
+  assert.equal(root.state.openWriters, 0);
+});

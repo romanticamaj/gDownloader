@@ -48,12 +48,29 @@ export function transition(job, event, now) {
     case 'retry':
       if (!['paused', 'waiting', 'failed'].includes(job.state)) throw refuse(job, event);
       return next({ state: 'queued', phase: event.restart ? 'resolving' : job.resumeTo ?? job.phase, resumeTo: null });
+    case 'interrupted':
+      // The page doing the work went away. Back to the queue at the same phase; the next
+      // start raises the epoch, so whatever was still writing can no longer commit.
+      if (!active) throw refuse(job, event);
+      return next({ state: 'queued' });
     case 'cancel':
       if (FINAL.includes(job.state)) throw refuse(job, event);
       return next({ state: 'canceled', finishedAt: now });
     default:
       throw new Error(`Unknown job event: ${event.type}`);
   }
+}
+
+const STATES = ['queued', ...ACTIVE_STATES, 'paused', 'waiting', 'failed', ...FINAL];
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Is this stored value a job record this version can work with? Stored data is checked, not assumed. */
+export function isJobRecord(value) {
+  return Boolean(value) && typeof value === 'object' && typeof value.id === 'string' && ID.test(value.id)
+    && STATES.includes(value.state) && ACTIVE_STATES.includes(value.phase)
+    && Number.isInteger(value.epoch) && value.epoch >= 0 && Number.isFinite(value.order)
+    && typeof value.key === 'string' && typeof value.title === 'string'
+    && Boolean(value.destination) && typeof value.destination === 'object' && typeof value.destination.backend === 'string';
 }
 
 export const acceptsWrite = (job, epoch) => ACTIVE_STATES.includes(job.state) && job.epoch === epoch;

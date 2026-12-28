@@ -76,3 +76,12 @@ test('one click makes one job: the same video, rendition and destination reveal 
   assert.equal(findDuplicate(jobs, key({ planKey: 'q' })), null);
   assert.deepEqual(ACTIVE_STATES, ['resolving', 'downloading', 'assembling', 'exporting']);
 });
+
+test('an interrupted job returns to the queue at the phase it had reached; only active jobs can be interrupted', () => {
+  const running = run(createJob(seed), 'start', { type: 'resolved', planKey: 'p' });
+  const back = transition(running, { type: 'interrupted' }, 3000);
+  assert.deepEqual([back.state, back.phase, back.epoch, back.updatedAt], ['queued', 'downloading', 1, 3000]);
+  assert.equal(acceptsWrite(back, 1), false, 'a writer of the interrupted run may not commit');
+  assert.equal(run(back, 'start').epoch, 2);
+  for (const idle of [createJob(seed), run(createJob(seed), 'pause'), run(createJob(seed), 'cancel')]) assert.throws(() => transition(idle, { type: 'interrupted' }, 3000), /Cannot interrupted/);
+});

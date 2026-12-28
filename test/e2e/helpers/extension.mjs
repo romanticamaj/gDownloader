@@ -15,20 +15,23 @@ export const MOCK_HOSTS = ['http://127.0.0.1/*', 'http://localhost/*'];
 // Chrome's permission prompt is browser UI that automation cannot press. To test what
 // the extension does once a site is allowed, `hosts` loads a copy whose manifest already
 // holds those host permissions. The prompt itself is on the owner's manual checklist.
-function withHosts(hosts) {
+// `without` drops install-time permissions from the copy, to measure what the browser does when one is absent.
+function patched({ hosts, without }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-ext-'));
   fs.cpSync(extensionDir, dir, { recursive: true });
   const file = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-  manifest.host_permissions = hosts;
+  if (hosts) manifest.host_permissions = hosts;
+  if (without) manifest.permissions = manifest.permissions.filter((name) => !without.includes(name));
   fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
   return dir;
 }
 
-export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
+export async function launchExtension({ profile, downloadsPath, hosts, without } = {}) {
   const ownsProfile = !profile;
   const userDataDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-profile-'));
-  const loaded = hosts ? withHosts(hosts) : extensionDir;
+  const copied = Boolean(hosts || without);
+  const loaded = copied ? patched({ hosts, without }) : extensionDir;
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium', headless: !process.env.GD_HEADED, acceptDownloads: true, downloadsPath,
     args: [`--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`],
@@ -84,7 +87,7 @@ export async function launchExtension({ profile, downloadsPath, hosts } = {}) {
     async close() {
       await context.close();
       if (ownsProfile) fs.rmSync(userDataDir, { recursive: true, force: true });
-      if (hosts) fs.rmSync(loaded, { recursive: true, force: true });
+      if (copied) fs.rmSync(loaded, { recursive: true, force: true });
     },
   };
 }

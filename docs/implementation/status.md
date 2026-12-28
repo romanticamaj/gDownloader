@@ -36,7 +36,7 @@ current progress.
 | 2.2 network observation and matching | **done** | 2.1 | See evidence below |
 | 2.3 page list, badge, on-video button | **done** | 2.2, 1.4 | See evidence below |
 | 2.4 per-site permission flow | **done** | 2.1 | See evidence below |
-| 3.1 stage store and job store | pending | 0.3, 1.3 | None |
+| 3.1 stage store and job store | **done** | 0.3, 1.3 | See evidence below |
 | 3.2 transport | pending | 3.1 | None. Carries a review follow-up: reads of addresses only the page vouches for go through the page's context ([capability evidence](capability-evidence.md), G-detect) |
 | 3.3 multi-job engine | pending | 3.2 | None |
 | 3.4 assembly and container conversion | pending | G-mux, 3.1 | None |
@@ -188,6 +188,16 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Proved with fakes only, listed for the owner's manual check: Chrome's permission prompt (asking for a site, asking for all sites), a real removal and the worker's reaction to it (forgetting that site's tabs, telling their scripts to stop, dropping the registration), and page scripts starting on already-open tabs after a grant. Automation cannot press Chrome's prompt, and the test browser's hosts are install-time access that Chrome will not remove; a binary search for a test switch found none.
 - Limits: under per-site access a playlist on an origin that allows only the site itself to read it is listed as unreadable (the page-side request path is task 3.2). A request made by a worker is in neither witness. One site cannot be dropped while "all sites" is on; the panel sends the user to settings for that.
 - Test honesty: `waitForFunction` with an async predicate returned at once in one test, so a wait that looked like a check was not one; such waits now poll from the test's side (`eventually`) and are followed by an assertion on the value.
+
+### 3.1 stage store and job store — 2026-12-29
+
+- Requirements / tests: RESUME-01, QUEUE-01/02 (durable records); E12, the durable-record part of E10; gate G-stage (record in capability-evidence).
+- Paths: `extension/src/app/stage-store.mjs` (parts in the private file system, checkpoint, reconcile, epoch fence), `extension/src/app/job-store.mjs` (one storage key per job, checked on load, change notices across pages, recovery of cut-off jobs), `extension/src/core/job.mjs` (`interrupted` event, `isJobRecord`); tests `test/app/stage-store.test.mjs`, `test/app/job-store.test.mjs`, `test/core/job.test.mjs`, `test/e2e/stage.e2e.mjs`; helpers `test/helpers/fake-opfs.mjs`, `without` option in `test/e2e/helpers/extension.mjs`.
+- RED: stage store 8/8 and job store 6/6 failing against stubs; the `interrupted` transition failing as an unknown event. In the browser, the first quota test failed for a real reason (the override is not applied with `unlimitedStorage`), which became its own measured test; the close-and-reopen test was re-run with size checking switched off and failed on the cut part.
+- GREEN: `npm test` 216 pass; `npm run test:e2e` 27 pass, twice in a row (Chromium 161, macOS arm64); `npm run check:ext` PASS (61 files); `python3 scripts/check_repository.py` PASS. One stage test (a checkpoint that cannot be written) was added after the code and passed at once: it documents behaviour, it did not drive it.
+- Proved in the browser: parts and checkpoint survive closing the page and restarting the browser; unfinished, uncheckpointed, cut and missing parts are found and removed; kept parts read back byte for byte; a stale writer is refused; a job stored as running returns to the queue; running out of room is reported as `quota` without losing earlier parts (on a copy without `unlimitedStorage`); one page at a time holds the engine lock.
+- Limits: no per-part hash; a full disk under `unlimitedStorage` not staged; nothing here downloads yet — the engine that uses these stores is 3.2–3.3, and the Download button stays disabled.
+- Next ready: 3.2 transport (G-transport), including the page-context read for addresses only the page vouches for.
 
 ## Reference experiments
 

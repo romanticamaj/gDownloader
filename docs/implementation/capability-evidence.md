@@ -8,7 +8,7 @@ is not installed-browser evidence; only the records below are.
 |---|---|---|
 | **G-detect** | Does the content script plus network observation tie the right manifest to the right video? (was G01) | **pass, with a chooser where the page gives no way to tell** (below) |
 | G-transport | Do extension-page and page-context requests work on sites that need a session or an origin check? (was G02) | unrun |
-| G-stage | OPFS staging, checkpoints and reconciliation after the downloads page closes (was G03) | unrun |
+| **G-stage** | OPFS staging, checkpoints and reconciliation after the downloads page closes (was G03) | **pass** (below) |
 | **G-mux** | In-browser container conversion at 2 GB+ without re-encoding | **pass** (below) |
 | G-transcode | Re-encoding with the browser's own encoders | unrun; not required for release |
 | G-dir | Native directory picker from an extension page, retained access, recovery (was G05) | unrun |
@@ -79,6 +79,40 @@ address, and then without the session; no such read follows a redirect. Conseque
 accepted: a file or playlist on another origin that the page only names is listed
 without details until it plays; a playlist that needs the session on a third-party
 origin, or that answers with a redirect, is listed as unreadable rather than described.
+
+## G-stage — pass, 2026-12-29
+
+Measured by `test/e2e/stage.e2e.mjs` in Playwright's Chromium 161 on macOS arm64, with
+the unpacked extension and its real private file system and extension storage. The same
+store passes `test/app/stage-store.test.mjs` against an in-memory file system; that
+proves the logic only.
+
+| Question | Result |
+|---|---|
+| Write speed, 1 MiB parts in 64 KiB chunks | 40 MiB in about 0.25–0.27 s (about 150 MiB/s) on this machine |
+| What an open write looks like on disk | the asked-for name exists empty, with a `<name>.crswap` beside it; bytes reach the name only at close |
+| After the page is closed mid-write | the swap file is gone; the empty name and a part written after the last checkpoint remain. Reconciling removed both |
+| A part cut short or deleted behind the store's back | dropped from the count on reconcile (its size no longer matches the checkpoint) and fetched again on the next start |
+| Kept parts | read back byte for byte (SHA-256 against the generating function) |
+| A writer from an earlier start of the job | refused as `stale` |
+| Browser closed and started again, same profile | same extension id; job record and checkpointed parts present; the job stored as running went back to the queue at the same phase |
+| Quota override with `unlimitedStorage` (as shipped) | not applied: 12 MiB stored under a 6 MiB override. The extension is told about 45.7 GiB on this machine; `persisted()` is false |
+| Running out of room, on a copy without `unlimitedStorage` | the write is refused; the store reports `quota`, leaves no file for that part, earlier parts stay readable, and writing continues once room returns |
+| One engine at a time | a Web Lock held by one extension page cannot be taken by a second; closing the holder frees it |
+
+Consequences for the design: a checkpoint is written every 16 parts and on demand, so
+at most that many finished parts are fetched again after a crash. Work is counted only
+when the file is closed and the checkpoint names it with the same size.
+
+Limits, not measured or not covered: a part whose bytes change without its size
+changing is not noticed by the store (no per-part hash is kept; a resumed job still
+compares a freshly fetched part with the staged one before reusing work, see
+`core/identity.mjs`). With `unlimitedStorage` the real limit is the disk, and a full
+disk was not staged; the refusal path is proved only on the copy without that
+permission. Under the override, `navigator.storage.estimate()` disagreed with what was
+enforced in both configurations, so an estimate is advice and the write's own failure is
+the truth. Memory while staging multi-gigabyte jobs belongs to G-big. Speed is one
+machine's figure, not a promise.
 
 ## G-mux — pass, 2026-12-29
 
