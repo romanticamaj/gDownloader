@@ -47,6 +47,14 @@ new one arrives (the job is still checked for staleness when it is queued); matc
 relies on Chrome's document ids (Chrome 106+); requests made by a worker or a frame the
 extension may not read are not seen.
 
+Looking before the user asks is deliberately narrow (`extension/src/core/request-policy.mjs`):
+the user's session is sent only to the origin of the frame that holds the video; an
+address on another origin is read only if the browser was seen loading that exact
+address, and then without the session; no such read follows a redirect. Consequences,
+accepted: a file or playlist on another origin that the page only names is listed
+without details until it plays; a playlist that needs the session on a third-party
+origin, or that answers with a redirect, is listed as unreadable rather than described.
+
 ## G-mux — pass, 2026-12-29
 
 **Command:** `npm run gate:mux -- --hours 4 --decode` (`test/gates/g-mux/run.mjs`).

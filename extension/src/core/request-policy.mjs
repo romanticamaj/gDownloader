@@ -1,40 +1,59 @@
-// How an address taken from a web page or a manifest may be requested. Such an
-// address is chosen by whoever wrote the page; a request made with the user's
-// session, or aimed at the user's own network, must not be theirs to order.
+// How an address taken from a web page or a manifest may be requested before the
+// user has asked for anything. Such an address is chosen by whoever wrote the page,
+// so a look at it must not carry the user's session somewhere the page chose, must
+// not reach an address nobody was seen loading, and must not be led elsewhere.
+//
+// The rules, in order:
+//   1. Only http(s) addresses are requested.
+//   2. No request follows a redirect; where it would land was never checked.
+//   3. The namer's own origin gets what the namer itself was given (a page: the session).
+//   4. Any other origin is requested only if the browser was seen loading that exact
+//      address, and then without the session.
+// Rule 4 is what keeps a page from aiming requests at the local network: host names
+// are not inspected for that, because a name says nothing reliable about where it resolves.
 
-const ALLOW = { allowed: true, credentials: 'include', redirect: 'follow' };
 const refuse = (reason) => ({ allowed: false, reason });
+const allow = (credentials) => ({ allowed: true, credentials, redirect: 'error' });
 
-/** Loopback, private, link-local and name-only hosts. Takes a parsed, normalised host name. */
-export function isPrivateHost(hostname) {
-  const host = String(hostname).toLowerCase().replace(/\.$/, '');
-  if (host.startsWith('[')) {
-    const v6 = host.slice(1, -1);
-    return v6 === '::1' || v6 === '::' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || v6.startsWith('::ffff:');
+function webUrl(value) {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url : null;
+  } catch {
+    return null;
   }
-  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
-  }
-  return host === 'localhost' || !host.includes('.') || /\.(localhost|local|internal|lan|home\.arpa)$/.test(host);
 }
 
 /**
- * `namedBy`: the page or manifest the address came from. `observed`: the browser was
- * seen loading this exact address for the page, so asking again reveals nothing new.
+ * namedBy: the page or playlist the address came from. observed: the browser was seen
+ * loading this exact address. parent: the policy the naming playlist was read under.
  */
-export function requestPolicy(target, { namedBy, observed = false } = {}) {
-  let url;
-  try { url = new URL(target); } catch { return refuse('scheme'); }
-  if (!/^https?:$/.test(url.protocol)) return refuse('scheme');
-  if (observed) return ALLOW;
-  let by = null;
-  try { by = new URL(namedBy); } catch { /* an unknown namer has no origin */ }
-  const web = by !== null && /^https?:$/.test(by.protocol);
-  if (web && by.origin === url.origin) return ALLOW;
-  if (isPrivateHost(url.hostname) && !(web && isPrivateHost(by.hostname))) return refuse('private-network');
-  // Another origin, never seen loaded: no session, and no following it somewhere else.
-  return { allowed: true, credentials: 'omit', redirect: 'error' };
+export function requestPolicy(target, { namedBy, observed = false, parent = null } = {}) {
+  const url = webUrl(target);
+  if (!url) return refuse('scheme');
+  const by = webUrl(namedBy);
+  if (by && by.origin === url.origin) return allow(parent ? parent.credentials : 'include');
+  return observed ? allow('omit') : refuse('unobserved');
+}
+
+/**
+ * Loopback, private, link-local and name-only hosts, in their literal forms. For
+ * display and diagnosis only: a public name can resolve to a private address, so
+ * no request is ever permitted on the strength of this returning false.
+ */
+export function isPrivateHost(hostname) {
+  const host = String(hostname).toLowerCase().replace(/\.$/, '');
+  const v4 = (a, b) => a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  if (host.startsWith('[')) {
+    const v6 = host.slice(1, -1);
+    if (v6 === '::1' || v6 === '::' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6)) return true;
+    // IPv4 carried inside IPv6: mapped, compatible, NAT64 and 6to4.
+    const embedded = /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(v6) ?? /^2002:([0-9a-f]{1,4}):/.exec(v6);
+    if (!embedded) return false;
+    const high = parseInt(embedded[1], 16);
+    return v4(high >> 8, high & 255);
+  }
+  const dotted = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+  if (dotted) return v4(Number(dotted[1]), Number(dotted[2]));
+  return host === 'localhost' || !host.includes('.') || /\.(localhost|local|internal|lan|home\.arpa)$/.test(host);
 }

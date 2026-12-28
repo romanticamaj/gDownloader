@@ -76,16 +76,16 @@ test('resolving a tab checks content with small ranged reads and never pulls a w
   assert.deepEqual([player.state, player.options.map((item) => [item.url, item.kind, item.duration])], ['ready', [['https://cdn.example/long', 'hls', 16000]]]);
   assert.deepEqual([file.state, file.options.map((item) => item.kind)], ['ready', ['file']], 'the playlist belongs to the player beside it');
   const media = calls.filter((call) => call.url.endsWith('big.mp4'));
-  assert.deepEqual(media.map((call) => [call.range, call.credentials]), [['bytes=0-65535', 'omit']], 'one ranged look at the file, without the session: another origin that was only named');
+  assert.deepEqual(media, [], 'a file on another origin that the browser was not seen loading is not requested to find out');
   assert.deepEqual(calls.filter((call) => call.url.endsWith('/long')).map((call) => call.range), ['bytes=0-65535', null], 'a long playlist is read in full only after its head says it is one');
   assert.equal(calls.filter((call) => call.url.endsWith('/api')).length, 1);
 });
 
 test('a server that ignores Range is cut off instead of drained, and an oversized playlist is not trusted', async () => {
-  const chrome = { ...fakeChrome(), scripting: scripting([{ ...blobVideo, currentSrc: 'https://cdn.example/big.mp4' }, { ...blobVideo, id: 'v2' }]) };
+  const chrome = { ...fakeChrome(), scripting: scripting([{ ...blobVideo, currentSrc: 'https://site.example/big.mp4' }, { ...blobVideo, id: 'v2' }]) };
   const endless = '#EXTM3U\n' + '#EXTINF:4,\nsegment-with-a-long-name.ts\n'.repeat(400000);
   chrome.data['observed:5'] = [{ url: 'https://cdn.example/endless', documentId: 'DOC', frameId: 0, time: 1, hint: 'manifest' }];
-  const { fetch, calls } = fakeFetch({ noRange: ['https://cdn.example/big.mp4'], 'https://cdn.example/big.mp4': new Uint8Array(5000000).fill(7), 'https://cdn.example/endless': endless });
+  const { fetch, calls } = fakeFetch({ noRange: ['https://site.example/big.mp4'], 'https://site.example/big.mp4': new Uint8Array(5000000).fill(7), 'https://cdn.example/endless': endless });
   const result = await resolveTab({ chrome, fetch }, 5);
   assert.ok(calls.find((call) => call.url.endsWith('big.mp4')).canceledAt <= 65536 + 16384, 'reading stops near the limit');
   assert.deepEqual(result.videos.map((video) => [video.state, video.options.length]), [['ready', 1], ['needs-playback', 0]], 'a playlist too large to read whole is not offered');
@@ -96,14 +96,14 @@ test('a tab without access resolves to that fact', async () => {
   assert.deepEqual(await resolveTab({ chrome, fetch: async () => { throw new Error('must not fetch'); } }, 5), { ok: false, reason: 'no-access', candidates: [], videos: [] });
 });
 
-test('content checks follow the request policy: no session for addresses a page merely named, nothing aimed at the local network', async () => {
+test('content checks follow the request policy: the session stays on the page\'s origin and unseen addresses elsewhere are left alone', async () => {
   const sources = [{ src: 'https://bank.example/transfer?to=x' }, { src: 'http://192.168.0.1/admin' }, { src: 'https://site.example/own.m3u8' }];
   const chrome = { ...fakeChrome(), scripting: scripting([{ ...blobVideo, sources }, { ...blobVideo, id: 'v2', currentSrc: 'http://10.0.0.8/cam.mp4' }]) };
   chrome.data['observed:5'] = [{ url: 'https://cdn.example/seen.m3u8', documentId: 'DOC', frameId: 0, time: 1, hint: 'manifest' }];
   const { fetch, calls } = fakeFetch({ 'https://cdn.example/seen.m3u8': MEDIA });
   const result = await resolveTab({ chrome, fetch }, 5);
   const by = Object.fromEntries(calls.map((call) => [call.url, [call.credentials, call.redirect]]));
-  assert.deepEqual(by, { 'https://bank.example/transfer?to=x': ['omit', 'error'], 'https://site.example/own.m3u8': ['include', 'follow'], 'https://cdn.example/seen.m3u8': ['include', 'follow'] });
+  assert.deepEqual(by, { 'https://site.example/own.m3u8': ['include', 'error'], 'https://cdn.example/seen.m3u8': ['omit', 'error'] });
   const local = result.videos.find((video) => video.id === 'v2');
   assert.deepEqual([local.state, local.options.map((item) => [item.url, item.kind])], ['ready', [['http://10.0.0.8/cam.mp4', 'file']]], 'still listed; it was just not probed');
 });
