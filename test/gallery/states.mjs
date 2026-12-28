@@ -1,0 +1,73 @@
+// View models for the design gallery: every state each surface can show.
+// Plain data only, so the same objects drive screenshots and assertions.
+
+const d = (values, from = 'manifest') => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value, from }]));
+const range = (from, to) => Array.from({ length: to - from }, (_, index) => from + index);
+const job = (id, title, state, extra = {}) => ({ id, title, state, phase: 'downloading', pageUrl: 'https://learn.example/course/lesson-3', reason: null, detail: null, receipt: null,
+  finishedAt: null, details: d({ container: 'mp4', width: 1920, height: 1080, frameRate: 30, duration: 14341, bytes: 1591000384 }), ...extra });
+
+export const HOSTILE_TITLE = '<img src=x onerror=alert(1)> Lesson & "notes"';
+
+export const queue = {
+  jobs: [
+    job('a', 'Lesson 3: Building the resume engine, part one of the storage series', 'downloading'),
+    job('b', '期中複習 第 4 堂：串流與分段', 'waiting', { reason: 'source' }),
+    job('c', 'Conference keynote 2026', 'assembling', { phase: 'assembling' }),
+    job('d', 'Interview, full recording', 'paused', { details: d({ container: 'mp4', height: 720, duration: 3725 }) }),
+    job('e', 'Workshop recording', 'queued', { details: d({ container: 'mp4' }, 'element') }),
+    job('f', 'Trailer', 'failed', { reason: 'content-changed' }),
+    job('g', 'Members stream', 'failed', { reason: 'unsupported', detail: 'protected' }),
+    job('h', HOSTILE_TITLE, 'resolving', { phase: 'resolving', details: null }),
+    job('i', 'Quarterly review', 'waiting', { reason: 'quota' }),
+    job('j', 'Product demo', 'exporting', { phase: 'exporting' }),
+  ],
+  progress: {
+    a: { units: { total: 1196, done: [...range(0, 410), ...range(520, 549)] }, bytes: { done: 583008256, total: 1591000384 }, rate: 2621440, etaSeconds: 385, kept: 410 },
+    b: { units: { total: 600, done: range(0, 232) }, bytes: { done: 310000000, total: null }, rate: null, etaSeconds: null, kept: 0 },
+    c: { units: { total: 300, done: range(0, 300) }, bytes: { done: 801000000, total: 801000000 }, rate: null, etaSeconds: null, kept: 0 },
+    d: { units: null, bytes: { done: 120000000, total: 325058560 }, rate: null, etaSeconds: null, kept: 0 },
+    f: { units: { total: 90, done: range(0, 31) }, bytes: { done: 20000000, total: null }, rate: null, etaSeconds: null, kept: 0 },
+    i: { units: { total: 800, done: range(0, 640) }, bytes: { done: 900000000, total: 1120000000 }, rate: null, etaSeconds: null, kept: 0 },
+    j: { units: { total: 40, done: range(0, 40) }, bytes: { done: 52000000, total: 52000000 }, rate: null, etaSeconds: null, kept: 0 },
+  },
+};
+
+export const history = {
+  jobs: [
+    job('k', 'Lesson 2: Planning the download', 'completed', { finishedAt: Date.UTC(2026, 11, 28, 9, 30), receipt: { backend: 'downloads', label: 'Downloads/gDownloader/Lesson 2 - Planning the download.mp4', bytes: 1204000000 } }),
+    job('l', '期中複習 第 3 堂', 'completed', { finishedAt: Date.UTC(2026, 11, 27, 14, 5), receipt: { backend: 'folder', label: 'Courses/期中複習 第 3 堂.mp4', bytes: 688000000 } }),
+    job('m', 'Old teaser', 'canceled', { finishedAt: Date.UTC(2026, 11, 26, 8, 0) }),
+  ],
+  progress: {},
+};
+
+export const settings = { editable: true, destination: 'downloads', folderLabel: null, subfolder: 'gDownloader', maxHeight: 1080, heights: [2160, 1440, 1080, 720, 480],
+  parallel: 2, notify: true, sites: ['learn.example', 'video.example.org'], allSites: false, storageBytes: 912000000 };
+
+export const doctor = { runnable: true, checks: [
+  { id: 'd1', result: 'ok', detail: null }, { id: 'd2', result: 'warn', detail: '4.1 GB' }, { id: 'd3', result: 'ok', detail: 'Downloads/gDownloader' },
+  { id: 'd4', result: 'ok', detail: '0.4 s' }, { id: 'd5', result: 'ok', detail: '2' }, { id: 'd6', result: 'fail', detail: '3' }, { id: 'd7', result: 'pending', detail: null } ] };
+
+const video = (id, title, state, extra = {}) => ({ id, title, state, reason: null, queued: false, fileName: `${title}.mp4`, space: null,
+  details: d({ container: 'mp4', width: 1920, height: 1080, frameRate: 30, duration: 2712 }),
+  variants: [{ id: 'v1080', height: 1080 }, { id: 'v720', height: 720 }, { id: 'v480', height: 480 }], variant: 'v1080',
+  estimate: { bytes: 842000000, low: null, high: null, from: 'manifest' }, ...extra });
+
+export const panels = {
+  list: { host: 'learn.example', watching: 'site', restricted: false, videos: [
+    video('1', 'Lesson 3: Building the resume engine', 'ready'),
+    video('2', '期中複習 第 4 堂：串流與分段', 'ready', { queued: true, estimate: { bytes: null, low: 610000000, high: 700000000, from: 'probe' } }),
+    video('3', 'Sidebar preview', 'needs-playback', { details: null, variants: [], estimate: null }),
+    video('4', 'Members stream', 'unsupported', { reason: 'protected', variants: [], estimate: null }),
+  ] },
+  one: { host: 'video.example.org', watching: 'off', restricted: false, videos: [
+    video('1', HOSTILE_TITLE, 'ready', { space: { needed: 842000000, available: 310000000 }, details: d({ container: 'mp4', height: 720, duration: 724 }, 'element'), variants: [], estimate: { bytes: 842000000, low: null, high: null, from: 'header' } }) ] },
+  none: { host: 'news.example', watching: 'off', restricted: false, videos: [] },
+  restricted: { host: null, watching: 'off', restricted: true, videos: [] },
+};
+
+export const SURFACES = {
+  app: { queue: { route: 'queue', ...queue }, 'queue-empty': { route: 'queue', jobs: [], progress: {} }, history: { route: 'history', ...history },
+    'history-empty': { route: 'history', jobs: [], progress: {} }, settings: { route: 'settings', jobs: [], progress: {}, settings }, doctor: { route: 'doctor', jobs: [], progress: {}, doctor } },
+  panel: panels,
+};

@@ -20,6 +20,8 @@ does not import its implementation or grant a different license to its code.
 | File | Version | License | Why |
 |---|---|---|---|
 | `extension/vendor/mediabunny/mediabunny.min.mjs` | 1.66.8, unmodified | MPL-2.0 | Container conversion without re-encoding ([ADR 0004](decisions/0004-container-conversion.md)) |
+| `extension/fonts/geist-latin-wght.woff2` | Geist, Latin subset, variable weight; SHA-256 `0cbbe6286a00f356e98980783cc950a9b693751e04aedfb97d9526ff6dc2b316` | OFL-1.1 (`extension/fonts/OFL.txt`) | Interface typeface, bundled so no font is fetched |
+| `extension/fonts/geist-mono-latin-wght.woff2` | Geist Mono, Latin subset, variable weight; SHA-256 `684ad5b531f81d43c1e8c7038262d5db7cdc1f68006e04d6c7769efa8d33c8cc` | OFL-1.1 (`extension/fonts/OFL-GeistMono.txt`) | Numbers in the interface |
 
 Each vendored directory carries a `VENDOR.md` with the source, version and SHA-256,
 and the upstream `LICENSE`. The package check refuses a file whose hash differs.

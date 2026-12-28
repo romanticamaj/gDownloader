@@ -31,7 +31,7 @@ current progress.
 | 1.1 manifest, service worker, app shell | **done** | — | See evidence below |
 | 1.2 package check and build script | **done** | 1.1 | See evidence below |
 | 1.3 Playwright harness and mock site | **done** | 1.1 | See evidence below |
-| 1.4 design tokens, components, static prototypes | pending | 1.1 | None |
+| 1.4 design tokens, components, static prototypes | **done** | 1.1 | See evidence below |
 | 2.1 content script detection | pending | 0.1, 1.3 | None |
 | 2.2 network observation and matching | pending | 2.1 | None |
 | 2.3 page list, badge, on-video button | pending | 2.2, 1.4 | None |
