@@ -69,7 +69,7 @@ export async function startSite() {
     const fault = mount.faults.find((item) => item.times > 0 && item.match.test(name));
     if (fault) {
       fault.times -= 1;
-      if (fault.status) return finish(fault.status, fault.retryAfter ? { 'Retry-After': String(fault.retryAfter) } : {}, 'fault');
+      if (fault.status) return finish(fault.status, { ...(fault.retryAfter ? { 'Retry-After': String(fault.retryAfter) } : {}), ...(fault.location ? { Location: fault.location } : {}) }, 'fault');
     }
     const alias = o.alias?.[name] ?? name;
     const file = path.join(mount.dir, alias);

@@ -14,7 +14,7 @@
     "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
   },
   "background": { "service_worker": "sw.js", "type": "module" },
-  "permissions": ["storage", "unlimitedStorage", "scripting", "activeTab", "webRequest"],
+  "permissions": ["storage", "unlimitedStorage", "scripting", "activeTab", "webRequest", "declarativeNetRequestWithHostAccess"],
   "optional_permissions": ["downloads", "notifications"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": {

@@ -25,6 +25,8 @@ test('a permission change must be made in the manifest and the expected list tog
   const fewer = editJson(tree(), 'manifest.json', (m) => { m.optional_permissions = []; });
   assert.match(checkPackage(fewer).join('\n'), /optional_permissions/);
   assert.deepEqual(EXPECTED.host_permissions, []);
+  // Changes answers to the extension's own requests only (one rule, own-requests.mjs); no install warning, no site access by itself.
+  assert.deepEqual(EXPECTED.permissions, ['activeTab', 'declarativeNetRequestWithHostAccess', 'scripting', 'storage', 'unlimitedStorage', 'webRequest']);
 });
 
 test('core purity, missing references and remote code are reported', () => {

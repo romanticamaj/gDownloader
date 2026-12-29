@@ -52,3 +52,9 @@ test('retries back off, honor Retry-After within a cap, and stop', () => {
   assert.equal(retryDelay(1, { retryAfter: 7 }), 7000);
   assert.equal(retryDelay(1, { retryAfter: 100000 }), LIMITS.maxRetryDelayMs);
 });
+
+test('a server that answers "go elsewhere" is not asked again and not followed: the address it names was never checked', () => {
+  for (const status of [301, 302, 303, 307, 308]) assert.deepEqual(classifyFailure({ status }), { retry: false, fail: 'not-allowed', reason: 'redirect' });
+  assert.deepEqual(classifyFailure({ status: 304 }), { retry: false, fail: 'invalid-response', reason: 'status-304' }, 'not a redirect');
+  assert.deepEqual(classifyFailure({ status: 300 }), { retry: false, fail: 'invalid-response', reason: 'status-300' });
+});

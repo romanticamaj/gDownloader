@@ -58,6 +58,8 @@ export function classifyFailure({ status, network, quota, invalid, retryAfter } 
   if (status === 401 || status === 403) return { retry: false, wait: 'source', reason: 'access-denied' };
   if (status === 404 || status === 410) return { retry: false, wait: 'source', reason: 'not-found' };
   if (status >= 500 || status === 408) return { retry: true, reason: 'network' };
+  // Sent elsewhere. The address it names was never checked, so it is not followed, and asking again would be answered the same.
+  if ([301, 302, 303, 307, 308].includes(status)) return { retry: false, fail: 'not-allowed', reason: 'redirect' };
   return { retry: false, fail: 'invalid-response', reason: `status-${status}` };
 }
 

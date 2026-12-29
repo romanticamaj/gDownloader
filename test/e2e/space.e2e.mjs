@@ -83,7 +83,12 @@ test('the browser refuses a write in the middle: the row says there is no room, 
     assert.match(await w.row(id).textContent(), /no room left for the next part/);
     const got = new Set(w.site.requestsFor(/seg-\d+\.ts$/).filter((entry) => entry.status === 200).map((entry) => entry.path));
     assert.ok(got.size > 20 && got.size < 324, `stopped part of the way: ${got.size} of 324`);
-    const kept = Number((await w.row(id).textContent()).match(/(\d+) of 324 parts/)?.[1] ?? NaN);
+    // The item by itself: in the row's whole text the number runs into whatever stands before it.
+    // What is on disk is read once the run has let go; until then the row says what the run last said.
+    const count = async () => Number((await w.row(id).locator('span', { hasText: /^\d+ of 324 parts$/ }).first().textContent()).match(/^(\d+) of/)[1]);
+    const since = Date.now();
+    const kept = await eventually(count, (n) => n > 20, 8000);
+    if (process.env.GD_TIMING) console.log(`# the row showed the parts on disk ${Date.now() - since} ms after the job stopped`);
     assert.ok(kept > 20, `the row counts the parts on disk: ${kept}`);
     w.site.clearRequests();
     await w.quota(null);

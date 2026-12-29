@@ -54,5 +54,6 @@
     label = LABELS[locale] ?? (/^zh/i.test(chrome.i18n?.getUILanguage?.() ?? '') ? LABELS['zh-TW'] : LABELS.en);
     refresh();
   };
-  try { chrome.storage.local.get('ui.locale').then((stored) => start(stored['ui.locale']), () => start()); } catch { start(); }
+  // Settings are not readable from inside a page; the worker says which language was chosen, and nothing more.
+  try { chrome.runtime.sendMessage({ type: 'ui-locale' }).then((answer) => start(answer?.locale), () => start()); } catch { start(); }
 })();

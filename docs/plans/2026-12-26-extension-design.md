@@ -116,6 +116,7 @@ D1 影響後面所有檔案配置；其餘可以在對應任務開始前再定�
 | `storage`、`scripting`、`activeTab` | 設定與工作紀錄；在使用者點擊時檢查當前分頁 | 安裝時 |
 | 各網站的存取權（`optional_host_permissions`） | 自動偵測、帶登入狀態請求 | 使用者按「在這個網站啟用」或「所有網站」時 |
 | `webRequest`（僅觀察） | 看見清單回應 | 與網站存取權一起生效 |
+| `declarativeNetRequestWithHostAccess` | 讓自家請求遇到的轉址以一般回應出現（一條 session 規則，見 ADR 0005） | 2026-12-29 新增；無安裝警告；待站長確認 |
 | `downloads`、`notifications` | Chrome 下載資料夾模式；完成通知 | 選用，啟用該功能時才要求 |
 | `unlimitedStorage` | 大檔暫存 | 需以配額量測決定是否必要 |
 

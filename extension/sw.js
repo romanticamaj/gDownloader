@@ -2,6 +2,7 @@
 // page (app.html) because a worker can be stopped at any time.
 import { installBadge } from './src/app/badge.mjs';
 import { continueOnStartup } from './src/app/keep-going.mjs';
+import { keepRedirectsVisible } from './src/app/own-requests.mjs';
 import { installObserver } from './src/app/observer.mjs';
 import { openApp } from './src/app/open-app.mjs';
 import { openPanel } from './src/app/open-panel.mjs';
@@ -22,8 +23,26 @@ chrome.runtime.onStartup.addListener(keepGoing);
 // An update of the extension closes its pages; what was running then goes on afterwards as well.
 chrome.runtime.onInstalled.addListener(keepGoing);
 
+// What is stored — the downloads, where they came from, addresses with their tokens — is for the extension's own pages.
+// By default Chrome lets a script running inside a web page read and write it; a page that took over its renderer
+// could then read the history or plant a download. Measured in Chromium (test/e2e/boundary.e2e.mjs).
+chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch((error) => console.error('storage access level:', String(error?.message || error)));
+
+// A redirect answered to one of the extension's own requests arrives as a plain 3xx answer (own-requests.mjs).
+keepRedirectsVisible(chrome).then((kept) => { if (!kept) console.warn('redirects are refused without the rule'); });
+
+const HOME = chrome.runtime.getURL('');
+// One of the extension's own pages, as the browser reports it; a script inside a web page reports that page's address.
+const fromOwnPage = (sender) => typeof sender.url === 'string' && sender.url.startsWith(HOME);
+const LOCALES = ['en', 'zh-TW'];
+
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return undefined;
+  // The one setting a page script needs: the language of the button it draws. Nothing else of the settings leaves.
+  if (message?.type === 'ui-locale') {
+    chrome.storage.local.get('ui.locale').then((stored) => respond({ locale: LOCALES.includes(stored['ui.locale']) ? stored['ui.locale'] : null }), () => respond({ locale: null }));
+    return true;
+  }
   // From a page script. A page left open after its site was un-allowed still runs the script; it is no longer heard.
   if (message?.type === 'frame-videos') {
     senderAllowed(chrome, sender).then((allowed) => { if (allowed) badge.handle(message, sender); });
@@ -38,6 +57,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return true;
   }
   if (message?.type === 'open-app') {
+    if (!fromOwnPage(sender)) return undefined;
     openApp(chrome, { route: message.route, focus: message.focus !== false })
       .then(respond, (error) => respond({ error: String(error?.message || error) }));
     return true;

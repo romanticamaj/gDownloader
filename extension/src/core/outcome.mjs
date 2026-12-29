@@ -72,7 +72,7 @@ const FAILED = table([
 // Reasons a video is refused before it starts (core/plan, core/candidates), each with words of its own.
 const REFUSALS = new Set(['encrypted', 'protected', 'live', 'discontinuity', 'multi-period', 'multiple-init', 'segment-list', 'no-addressing', 'template',
   'too-many-segments', 'url-too-long', 'scheme', 'media-stream', 'no-source', 'platform', 'unreadable', 'byterange', 'empty', 'invalid-master', 'not-hls', 'not-dash', 'not-a-playlist']);
-const BLOCKS = new Set(['insecure', 'private-network', 'scheme', 'unobserved']);
+const BLOCKS = new Set(['insecure', 'private-network', 'redirect', 'scheme', 'unobserved']);
 const STATUS = /^status-(\d{3})$/;
 
 function failedValues(reason, detail) {

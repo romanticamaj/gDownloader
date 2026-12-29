@@ -7,6 +7,7 @@ import { createEngine } from './engine.mjs';
 import { openHandleStore } from './handle-store.mjs';
 import { openJobStore } from './job-store.mjs';
 import { pageFetch } from './page-fetch.mjs';
+import { keepRedirectsVisible } from './own-requests.mjs';
 import { canPin, pinningFetch } from './pin.mjs';
 import { resolveTab } from './resolve.mjs';
 import { createSourceWatch } from './source-watch.mjs';
@@ -50,6 +51,8 @@ export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Reques
   chrome.permissions.onAdded.addListener(() => { retryWaiting((job) => job.reason === 'permission' && job.detail !== 'folder'); });
 
   locks.request(LOCK, async () => {
+    // Before the first request: the worker sets this too, but the page may be the first to ask.
+    await keepRedirectsVisible(chrome);
     await engine.start();
     chrome.runtime.onMessage.addListener(onMessage);
     hosting = true;

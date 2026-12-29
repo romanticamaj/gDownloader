@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { coreViolations } from './core-purity.mjs';
 
 export const EXPECTED = {
-  permissions: ['activeTab', 'scripting', 'storage', 'unlimitedStorage', 'webRequest'],
+  permissions: ['activeTab', 'declarativeNetRequestWithHostAccess', 'scripting', 'storage', 'unlimitedStorage', 'webRequest'],
   optional_permissions: ['downloads', 'notifications'],
   host_permissions: [],
   optional_host_permissions: ['http://*/*', 'https://*/*'],

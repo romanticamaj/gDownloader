@@ -105,3 +105,8 @@ test('the catalogue lists every outcome once, each with the keys it uses', () =>
     assert.deepEqual(row.keys, [found.text, found.action, found.help].filter(Boolean));
   }
 });
+
+test('a part the server sends elsewhere stops the download with that said, and offers nothing that would end the same way', () => {
+  const found = explain({ state: 'failed', reason: 'not-allowed', detail: 'redirect' });
+  assert.deepEqual([found.text, found.values, found.again, found.restart], ['fail.not-allowed', { reason: { key: 'block.redirect' } }, null, false]);
+});

@@ -932,3 +932,16 @@ test('a refusal for want of room that reaches the engine unnamed still makes the
   assert.equal(w.job(id).state, 'completed');
   assert.equal(w.net.log.filter((entry) => /seg/.test(entry.url)).length <= 2, true, 'the saved parts were used');
 });
+
+test('a part the server redirects is asked for once: the job stops saying so, and the other address is never asked', async () => {
+  // With the rule that keeps redirects visible (own-requests.mjs) the browser hands the answer over as it came: a 3xx status.
+  const w = await world();
+  await w.engine.start();
+  const media = hls(w.net, 'j1', 4);
+  w.net.fail(/\/j1\/seg-2\.ts$/, { status: 302, times: 99 });
+  const id = (await w.engine.enqueue(request('j1', media.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).reason, w.job(id).detail], ['failed', 'not-allowed', 'redirect']);
+  assert.equal(w.net.count(/\/j1\/seg-2\.ts$/), 1, 'not asked again');
+  assert.deepEqual(w.delays, []);
+});
