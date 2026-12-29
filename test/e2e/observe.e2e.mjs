@@ -152,3 +152,28 @@ test('encrypted, live, protected and multi-period sources are listed with the re
     assert.deepEqual(t.ext.problems, []);
   } finally { await t.close(); }
 });
+
+test('a video first met while its load is already under way is not mistaken for one that had an earlier load', { skip }, async () => {
+  const t = await setup();
+  try {
+    const stream = t.mount('stream', 'hls-ts');
+    t.site.page('late', `${PLAYER}<main></main>`);
+    const { page, tabId } = await t.open('late');
+    assert.equal((await eventually(() => resolve(t.app, tabId), (result) => result.ok)).ok, true);
+    // The player fetches its playlist first...
+    await page.evaluate((url) => window.load(url), stream.url('master.m3u8'));
+    // ...then gives a new element its source, and the page script meets that element before the element has
+    // announced the load (the announcement is queued). Done in the page script's own world to make the order certain.
+    await t.app.evaluate(async (id) => chrome.scripting.executeScript({ target: { tabId: id }, func: () => {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.src = URL.createObjectURL(new MediaSource());
+      document.querySelector('main').append(video);
+      globalThis.__gdl.detect.snapshot();
+    } }), tabId);
+    const result = await eventually(() => resolve(t.app, tabId), (value) => value.videos.length === 1 && value.videos[0].startedAt !== null);
+    assert.equal(result.videos.length, 1);
+    assert.notEqual(result.videos[0].startedAt, null, 'the start of the load was seen after the element was met');
+    assert.deepEqual(brief(result.videos[0]), ['ready', null, [['master.m3u8', 'hls', 'observed']]], 'the playlist fetched just before belongs to this load');
+  } finally { await t.close(); }
+});

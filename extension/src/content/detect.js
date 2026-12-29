@@ -34,12 +34,16 @@
   function register(video) {
     let entry = known.get(video);
     if (!entry) {
-      // `loaded`: a load was already under way before the sensor first saw the element.
-      entry = { id: `v${nextId += 1}`, epoch: 1, startedAt: null, previousStartedAt: null, loaded: video.networkState !== 0 || !!video.currentSrc };
+      // `loaded`: a load was already under way before the sensor first saw the element. `metWith`: the source it had then.
+      const sourceNow = () => video.getAttribute('src') || video.currentSrc || '';
+      entry = { id: `v${nextId += 1}`, epoch: 1, startedAt: null, previousStartedAt: null, loaded: video.networkState !== 0 || !!video.currentSrc, metWith: sourceNow() };
       known.set(video, entry);
       const bump = () => { entry.epoch += 1; changed(); };
       video.addEventListener('loadstart', () => {
-        entry.previousStartedAt = entry.startedAt ?? (entry.loaded ? 0 : null);
+        // The first announcement heard may be that of the very load the element was met in: the element is given its
+        // source, the sensor meets it, and only then is the load announced. Same source: no earlier load is assumed.
+        const sameLoad = entry.startedAt === null && entry.metWith !== '' && sourceNow() === entry.metWith;
+        entry.previousStartedAt = entry.startedAt ?? (entry.loaded && !sameLoad ? 0 : null);
         entry.startedAt = Date.now();
         entry.loaded = true;
         bump();

@@ -71,12 +71,12 @@ test('Download in the panel ends as a playable file in Downloads, with the downl
     const button = (card) => card.locator('button[data-action="download"]');
     await stream.locator('input[type="text"]').fill('My lesson.mp4');
     await button(stream).click();
-    await eventually(() => button(stream).textContent(), (text) => text === 'Added', 15000);
+    assert.equal(await eventually(() => button(stream).textContent(), (text) => text === 'In queue', 15000), 'In queue');
     assert.equal(await button(stream).isDisabled(), true);
-    assert.equal(w.appPages().length, 1, 'the downloads page was opened');
+    assert.equal(await eventually(() => w.appPages().length, (count) => count === 1), 1, 'the downloads page was opened');
     assert.equal(await w.appPages()[0].evaluate(async () => (await chrome.tabs.getCurrent()).active), false, 'in the background: the panel stays in front');
     await button(plain).click();
-    await eventually(() => button(plain).textContent(), (text) => text === 'Added', 15000);
+    assert.equal(await eventually(() => button(plain).textContent(), (text) => text === 'In queue', 15000), 'In queue');
 
     const app = w.appPages()[0];
     const jobs = await eventually(() => w.jobs(app), (list) => list.length === 2 && list.every((job) => ['completed', 'failed', 'waiting'].includes(job.state)), 60000);
@@ -108,8 +108,8 @@ test('settings: a subfolder of Downloads is used for the next download; one that
     assert.equal(await sub.isEnabled(), true);
     await sub.fill('Videos\\Talks');
     await sub.press('Tab');
-    await eventually(() => app.evaluate(async () => (await chrome.storage.local.get('destination.default'))['destination.default']), (value) => value?.folder === 'Videos/Talks');
-    await eventually(() => app.locator('input[data-field="subfolder"]').inputValue(), (value) => value === 'Videos/Talks'); // shown as it will be used
+    assert.deepEqual(await eventually(() => app.evaluate(async () => (await chrome.storage.local.get('destination.default'))['destination.default']), (value) => value?.folder === 'Videos/Talks'), { backend: 'downloads', folder: 'Videos/Talks' });
+    assert.equal(await eventually(() => app.locator('input[data-field="subfolder"]').inputValue(), (value) => value === 'Videos/Talks'), 'Videos/Talks', 'shown as it will be used');
     await app.locator('input[data-field="subfolder"]').fill('../../Desktop');
     await app.locator('input[data-field="subfolder"]').press('Tab');
     await app.locator('[data-note="destination"]').waitFor();
@@ -121,6 +121,7 @@ test('settings: a subfolder of Downloads is used for the next download; one that
     const panel = await w.panel(tabId);
     await panel.locator('button[data-action="download"]').click();
     const jobs = await eventually(() => w.jobs(app), (list) => list.length === 1 && list[0].state === 'completed', 30000);
+    assert.deepEqual(jobs.map((job) => job.state), ['completed']);
     assert.deepEqual(tree(w.saved), [`Videos/Talks/${jobs[0].receipt.name}`]);
     assert.deepEqual(w.ext.problems, []);
   } finally { await w.close(); }
@@ -138,9 +139,10 @@ test('settings: a folder handed to the page becomes the destination by name; unt
     const cdp = await w.ext.context.newCDPSession(app);
     for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x: Math.round(box.x + 20), y: Math.round(box.y + 10), data: { items: [], files: [w.chosen], dragOperationsMask: 1 } });
     const stored = await eventually(() => app.evaluate(async () => (await chrome.storage.local.get('destination.default'))['destination.default']), (value) => value?.backend === 'directory');
+    assert.equal(stored?.backend, 'directory');
     assert.match(stored.ref, /^dir-[A-Za-z0-9]+$/);
     assert.equal(JSON.stringify(await app.evaluate(() => chrome.storage.local.get(null))).includes(w.chosen), false, 'no path is stored');
-    await eventually(() => app.locator('input[name="destination"][value="folder"]').isChecked(), (checked) => checked === true);
+    assert.equal(await eventually(() => app.locator('input[name="destination"][value="folder"]').isChecked(), (checked) => checked === true), true);
     assert.equal(await app.locator('[data-folder="name"]').textContent(), 'Chosen');
     assert.equal(await app.locator('button[data-action="grant-folder"]').count(), 1, 'write access still has to be given, with a click');
 
@@ -149,6 +151,7 @@ test('settings: a folder handed to the page becomes the destination by name; unt
     const panel = await w.panel(tabId);
     await panel.locator('button[data-action="download"]').click();
     const jobs = await eventually(() => w.jobs(app), (list) => list.length === 1 && list[0].state === 'waiting', 30000);
+    assert.deepEqual(jobs.map((job) => job.state), ['waiting']);
     assert.deepEqual([jobs[0].reason, jobs[0].detail, jobs[0].destination], ['permission', 'folder', { backend: 'directory', ref: stored.ref }]);
     assert.deepEqual([tree(w.chosen), tree(w.saved)], [[], []], 'nothing written to the folder, and nothing saved to Downloads instead');
     await app.bringToFront();
@@ -160,7 +163,7 @@ test('settings: a folder handed to the page becomes the destination by name; unt
     // Choosing Downloads again in settings changes where new downloads go, not this one.
     await app.goto(w.ext.url('app.html#settings'));
     await app.locator('input[name="destination"][value="downloads"]').check();
-    await eventually(() => app.evaluate(async () => (await chrome.storage.local.get('destination.default'))['destination.default']), (value) => value?.backend === 'downloads');
+    assert.equal((await eventually(() => app.evaluate(async () => (await chrome.storage.local.get('destination.default'))['destination.default']), (value) => value?.backend === 'downloads'))?.backend, 'downloads');
     assert.deepEqual((await w.jobs(app))[0].destination, { backend: 'directory', ref: stored.ref });
     assert.deepEqual(w.ext.problems, []);
   } finally { await w.close(); }
