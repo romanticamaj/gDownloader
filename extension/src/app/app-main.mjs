@@ -7,7 +7,9 @@ import { loadPrefs, resolveMode, savePref } from './prefs.mjs';
 import { siteAccess, unwatchAllSites, unwatchSite, watchAllSites } from './site-access.mjs';
 import { createMeter, describeProgress } from '../core/progress.mjs';
 import { stagedProgress } from './stage-store.mjs';
-import { patchProgress, renderApp } from './view/downloads.mjs';
+import { createAnnouncer } from '../core/announce.mjs';
+import { keepFocus } from './view/dom.mjs';
+import { announceText, patchProgress, renderApp } from './view/downloads.mjs';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const state = { jobs: [], progress: {}, settings: { editable: false, sites: [], allSites: false, sitesNote: null, destinationNote: null }, ...(await loadPrefs(chrome.storage.local, { uiLanguage: chrome.i18n.getUILanguage() })) };
@@ -153,6 +155,10 @@ async function resolveWait(id) {
 }
 
 function render({ focus = false } = {}) {
+  keepFocus(document, document.getElementById('app'), () => draw());
+  if (focus) document.getElementById('view').focus();
+}
+function draw() {
   renderApp(document, { ...state, jobs: shown(), route: location.hash.slice(1), mode: resolveMode(state.modePreference, dark.matches) }, async (action, detail) => {
     if (action === 'set-locale') { state.locale = detail.value; await savePref(chrome.storage.local, 'locale', detail.value); render(); }
     if (action === 'set-mode') { state.modePreference = detail.value; await savePref(chrome.storage.local, 'modePreference', detail.value); render(); }
@@ -180,7 +186,6 @@ function render({ focus = false } = {}) {
     if (action === 'drop-folder') await adoptFolder(detail.handle);
     if (action === 'grant-folder') await grantFolder(state.settings.folderRef);
   });
-  if (focus) document.getElementById('view').focus();
 }
 async function chooseFolder() {
   // Closing the picker without choosing changes nothing.
@@ -192,7 +197,14 @@ addEventListener('hashchange', () => render({ focus: true }));
 addEventListener('pagehide', () => host.stop());
 dark.addEventListener('change', () => render());
 // Measured first, so a row is never drawn in its new state with the numbers of the old one.
-host.jobs.subscribe(() => { measureSoon().then(() => render()); checkFiles(); });
+// Changes someone would want to hear are put into the page's live region, in the language chosen.
+const toAnnounce = createAnnouncer();
+toAnnounce(host.jobs.list());
+function announce() {
+  const said = toAnnounce(host.jobs.list()).map((job) => announceText(job, state.locale));
+  if (said.length) document.getElementById('announce').textContent = said.join('. ');
+}
+host.jobs.subscribe(() => { announce(); measureSoon().then(() => render()); checkFiles(); });
 const sitesChanged = () => readSites().then(() => render());
 chrome.permissions.onAdded.addListener(sitesChanged);
 chrome.permissions.onRemoved.addListener(sitesChanged);

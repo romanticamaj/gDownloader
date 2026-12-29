@@ -2,8 +2,9 @@
 
 The source of truth is `extension/app.css` (tokens and components) and the view
 modules in `extension/src/app/view/`. This page explains the choices so the next
-screen looks like it belongs. Screenshots of every state are in [`screens/`](screens/);
-regenerate them with `GD_SHOTS=1 npm run test:e2e`.
+screen looks like it belongs. Screenshots of every state of the downloads page and the
+panel are in [`screens/`](screens/), each in dark and light and in English and Traditional
+Chinese; regenerate them with `GD_SHOTS=1 npm run test:e2e`.
 
 The system descends from the sibling project's (frosted panes on a calm field, one
 accent, bundled Geist, dark and light). gDownloader's own identity is the violet
@@ -68,6 +69,17 @@ Motion 160 ms, only in answer to an action.
 `test/e2e/design.e2e.mjs` renders every state in both themes and both languages
 and fails on horizontal overflow, a control without an accessible name, missing
 fonts or invisible keyboard focus. `test/e2e/overlay.e2e.mjs` checks the on-video
-button against a page that tries to restyle it. Not yet checked: a screen reader
-pass by a person, Windows high-contrast rendering, and the panel inside the real
-toolbar popup (the tests open it as a tab).
+button against a page that tries to restyle it.
+
+`test/e2e/a11y.e2e.mjs` checks the drawn interface: the contrast of every piece of
+text against what lies behind it, computed through each translucent layer, in every
+state and both themes; that Tab reaches every control once in reading order with a
+visible ring; that nothing scrolls sideways at 320 CSS px; that nothing animates when
+reduced motion is asked for; and that the rail's forced-colours rules apply. On the
+real downloads page it checks that using a control from the keyboard leaves the focus
+in the same row after the redraw, and that a download being added, stopping, running
+again, finishing or being cancelled is put into a polite live region.
+
+These are computations and emulations. Not yet checked: a screen reader pass by a
+person, rendering under real Windows high contrast (the test only applies the media
+query), and the panel inside the real toolbar popup (the tests open it as a tab).

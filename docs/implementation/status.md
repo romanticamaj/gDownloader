@@ -43,7 +43,7 @@ current progress.
 | 3.5 destinations and receipts | **done** | 3.4 | See evidence below |
 | 4.1 downloads page tables | **done** | 3.3, 1.4 | See evidence below |
 | 4.2 progress, details, controls | **done** | 4.1 | See evidence below |
-| 4.3 locales, themes, accessibility | pending | 4.2, 2.3 | None |
+| 4.3 locales, themes, accessibility | **done** | 4.2, 2.3 | See evidence below |
 | 4.4 Doctor | pending | 3.5 | None |
 | 5.1 source expiry and guided refresh | pending | 3.3, 2.2 | None |
 | 5.2 failure classes, quota | pending | 3.3 | None |
@@ -270,6 +270,17 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Decisions: no speed before one second of evidence and none after eight seconds without bytes; no time left while stalled; time left comes from bytes when the size is known and from parts otherwise; a total the bytes have passed is dropped rather than shown above 100 %; the estimate made beforehand is shown only as "about", and not at all once the bytes exceed its upper end.
 - Limits: in a second downloads tab (one that does not hold the engine) rows show what is on disk at each change of state, not live numbers. A single file fetched in ranges counts its ranges as parts. Conversion progress was measured through the engine with a stand-in and drawn from a fixed state; the fixtures convert too fast to observe it in the browser. Low free space before start is still covered by the model test and gallery only. Screenshots of the queue were regenerated.
 - Next ready: 4.3 i18n, theme, accessibility.
+
+### 4.3 locales, themes, accessibility — 2026-12-29
+
+- Requirements / tests: the design priority of the extension design (AA contrast, keyboard operation, a reduced-motion alternative); the string and contrast checks of §7; part of release gate R8.
+- Paths: `extension/src/core/announce.mjs` (which changes of state are said aloud), `view/dom.mjs` `keepFocus` (the keyboard's place across a redraw), `view/downloads.mjs` `announceText`, `app-main.mjs`, `app.html` (a polite live region), `app.css` (wrapping down to 320 px, `.sr-only`), `strings.mjs` (words that agree with a count); tests `test/core/announce.test.mjs`, an addition to `test/app/strings.test.mjs`, `test/e2e/a11y.e2e.mjs`; `docs/design/DESIGN.md`; screenshots.
+- RED: announcements 2/2 against a stub; counts 1 ("1 parts kept from before"); in the browser, focus after pausing from the keyboard was on the page body, no live region existed, and the queue scrolled sideways by 46 px at 320 px wide (history by 90 px). Two expectations of the tests themselves were wrong and were corrected, not the product: a group of radio buttons is one Tab stop by design, and a download added after the page opened is rightly announced. The rendered-contrast check passed on first run; it was then shown to report text in its background's colour and light text over a lightening layer, so that a pass means something. GREEN: `npm test` 335 pass; `npm run test:e2e` 59 pass, twice in a row (Chromium 161, macOS arm64); `npm run check:ext` PASS (82 files); `python3 scripts/check_repository.py` PASS.
+- Measured in Chromium: every piece of text in 22 state-and-theme combinations of the downloads page and the panel meets AA against what is behind it, computed through each translucent layer and every colour stop of a gradient beneath; Tab reaches every control of the queue, history, settings, Doctor and the panel once, in reading order, each with a ring of at least 2 px and inside the view; no state scrolls sideways at 320 CSS px in either language; with reduced motion asked for nothing animates and no transition has a duration; under the forced-colours media query a full rail cell is filled and outlined and an empty one only outlined. On the real page, pausing with Enter left the focus on Continue in the same row, continuing with Space kept it in the row, cancelling moved it to the list's region, and the live region said "Long lecture: Queued", "…: Paused", "…: Canceled".
+- Decisions: only a download being added, stopping, running again after a stop, finishing or being cancelled is announced; steps in between are not. Words typed into a field and not yet taken up survive a redraw unless the redraw brings a value of its own. The on-video button keeps one dark appearance in both themes, since it sits on video, and takes its language when the page loads.
+- Screenshots: every state of the downloads page and the panel now exists in all four combinations of theme and language (51 files), as R8 asks; the on-video button has its two states in one appearance.
+- Limits, on the owner's manual list: a screen reader pass by a person; real Windows high contrast (the emulation applies the media query but does not repaint with system colours); contrast is arithmetic on resolved colours, not a reading of pixels, and does not cover text over the page's video behind the on-video button; the panel was walked as a tab, not inside the toolbar popup.
+- Next ready: 4.4 Doctor.
 
 ## Reference experiments
 

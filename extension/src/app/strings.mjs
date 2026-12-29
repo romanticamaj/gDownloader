@@ -20,7 +20,7 @@ const en = {
   'lang.zh-TW': '繁體中文',
 
   'queue.title': 'Downloads',
-  'queue.summary': '{active} running, {waiting} need you, {queued} queued',
+  'queue.summary': '{active} running, {waiting} {waiting|needs|need} you, {queued} queued',
   'queue.empty.title': 'Nothing is downloading',
   'queue.empty.body': 'Open a page with a video and choose the gDownloader button in the toolbar. Videos you add appear here.',
   'history.title': 'History',
@@ -131,7 +131,7 @@ const en = {
   'progress.bytesAbout': '{done} so far, about {size} in all',
   'progress.rate': '{rate}, about {eta} left',
   'progress.rateOnly': '{rate}',
-  'progress.kept': '{n} parts kept from before',
+  'progress.kept': '{n} {n|part|parts} kept from before',
   'rail.label': 'Parts on disk: {percent}%',
   'rail.converting': 'Converted: {percent}%',
   'progress.convert': '{percent}% converted',
@@ -153,7 +153,7 @@ const en = {
   'detail.fps': '{n} fps',
   'detail.oddCodec': 'Kept in its original codec; some players cannot play it.',
 
-  'panel.count': '{n} videos on this page',
+  'panel.count': '{n} {n|video|videos} on this page',
   'panel.countOne': '1 video on this page',
   'panel.none.title': 'No video found on this page',
   'panel.none.body': 'If the page has a player, start it and open this panel again.',
@@ -449,7 +449,9 @@ export function translator(preference) {
   return (key, values = {}) => {
     const text = table[key] ?? en[key];
     if (text === undefined) throw new Error(`Missing string: ${key}`);
-    return text.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
+    // {name|one|other}: the word that agrees with a count, for languages that have such forms.
+    return text.replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_, name, one, other) => (Number(values[name]) === 1 ? one : other))
+      .replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
   };
 }
 

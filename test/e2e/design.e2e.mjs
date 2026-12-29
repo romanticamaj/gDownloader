@@ -5,8 +5,8 @@ import path from 'node:path';
 import { launchExtension, repoRoot } from './helpers/extension.mjs';
 import { HOSTILE_TITLE, SURFACES } from '../gallery/states.mjs';
 
-// GD_SHOTS=1 also writes the screenshots kept in docs/design/screens: every state in dark English
-// and in light Traditional Chinese. All four combinations are asserted either way.
+// GD_SHOTS=1 also writes the screenshots kept in docs/design/screens: every state of the downloads page and
+// the panel in all four combinations of theme and language (release gate R8), and the queue at a narrow width.
 const shots = process.env.GD_SHOTS ? path.join(repoRoot, 'docs/design/screens') : null;
 const render = (page, surface, model) => page.evaluate(async ({ surface, model }) => {
   const view = await import(surface === 'app' ? '/src/app/view/downloads.mjs' : '/src/app/view/panel.mjs');
@@ -34,7 +34,7 @@ test('every state of every surface renders in both themes and languages without 
               assert.deepEqual(await unnamed(page), [], `${id}: controls without a name`);
               assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), mode, id);
               assert.equal(await page.evaluate(() => document.documentElement.lang), locale, id);
-              if (shots && `${mode} ${locale}` !== 'dark zh-TW' && `${mode} ${locale}` !== 'light en' && (width !== 480 || name === 'queue')) await page.screenshot({ path: path.join(shots, `${surface}-${name}-${mode}-${locale}${width === 480 ? '-narrow' : ''}.png`), fullPage: true });
+              if (shots && (width !== 480 || (name === 'queue' && `${mode} ${locale}` !== 'dark zh-TW' && `${mode} ${locale}` !== 'light en'))) await page.screenshot({ path: path.join(shots, `${surface}-${name}-${mode}-${locale}${width === 480 ? '-narrow' : ''}.png`), fullPage: true });
             }
           }
         }

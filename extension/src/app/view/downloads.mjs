@@ -75,6 +75,14 @@ function railFor(job, progress, t) {
 }
 const progressSpans = (job, progress, t) => progressText(job, progress, t).map((text, index) => h('span', { class: index === 0 ? 'num push' : 'num', data: { progress: '' } }, text));
 
+/** One change of state as a sentence for a screen reader: the title, the state in words, and the reason when it stopped. */
+export function announceText(job, locale) {
+  const t = translator(locale);
+  const container = String(job.details?.container?.value ?? 'mp4').toUpperCase();
+  const why = job.state === 'waiting' ? waitText(job, '', t) : job.state === 'failed' ? failureText(job, t) : null;
+  return `${job.title}: ${t(`state.${job.state}`, { container })}${why ? `. ${why}` : ''}`;
+}
+
 /** Redraw only the progress of one row already on the page. Returns false when the row is not there. */
 export function patchProgress(doc, job, progress, locale) {
   const row = [...doc.querySelectorAll('li.job')].find((node) => node.dataset.id === job.id);

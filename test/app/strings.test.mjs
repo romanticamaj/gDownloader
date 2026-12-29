@@ -46,3 +46,17 @@ test('every reason the parsers can give has words, so no video is refused withou
   assert.ok(reasons.size >= 15, `found ${reasons.size} reasons`);
   for (const reason of reasons) for (const locale of LOCALES) assert.ok(STRINGS[locale][`reason.${reason}`], `${locale} reason.${reason}`);
 });
+
+test('English counts agree with their nouns and verbs: one part, two parts; one needs you, two need you', () => {
+  const en = translator('en');
+  assert.equal(en('progress.kept', { n: 1 }), '1 part kept from before');
+  assert.equal(en('progress.kept', { n: 410 }), '410 parts kept from before');
+  assert.equal(en('panel.count', { n: 1 }), '1 video on this page');
+  assert.equal(en('panel.count', { n: 0 }), '0 videos on this page');
+  assert.equal(en('queue.summary', { active: 1, waiting: 1, queued: 0 }), '1 running, 1 needs you, 0 queued');
+  assert.equal(en('queue.summary', { active: 4, waiting: 2, queued: 1 }), '4 running, 2 need you, 1 queued');
+  // A language without such forms says the same sentence for every count.
+  assert.equal(translator('zh-TW')('progress.kept', { n: 1 }), '沿用先前已存的 1 段');
+  // A choice names the value it depends on; every string that offers one also shows that value or another.
+  for (const [key, text] of Object.entries(STRINGS.en)) for (const [, name, one, other] of text.matchAll(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g)) assert.ok(name && one !== other, key);
+});

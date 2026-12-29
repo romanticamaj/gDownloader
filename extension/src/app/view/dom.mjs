@@ -20,6 +20,43 @@ const flat = (children) => children.flat(Infinity).filter((child) => child !== n
 /** Replace everything inside `root`. Accepts the same nested lists as `h`. */
 export const mount = (root, ...children) => root.replaceChildren(...flat(children));
 
+// --- keeping the keyboard's place across a redraw -------------------------------------------
+// A redraw replaces every element, and with it the one that had the focus. The focus is then put on
+// the element that stands for the same thing: the same control of the same download; if that control
+// is gone (Pause became Continue), another control of that download; if the download left the list,
+// the list's region. Nothing is focused that was not focused before.
+
+const FOCUSABLE = 'button, a[href], input, select, textarea';
+const signature = (el) => [el.tagName, el.dataset.action ?? '', el.dataset.field ?? '', el.getAttribute('name') ?? '', el.type === 'radio' ? el.value : '', el.getAttribute('href') ?? '',
+  el.tagName === 'BUTTON' && !el.dataset.action ? el.textContent : ''].join('|');
+const rowOf = (el) => el.closest('li.job');
+const alike = (scope, sign, inRow) => [...scope.querySelectorAll(FOCUSABLE)].filter((el) => signature(el) === sign && (inRow || !rowOf(el)));
+
+export function keepFocus(doc, root, draw) {
+  const was = doc.activeElement;
+  const held = was && was !== doc.body && root.contains(was);
+  const row = held ? rowOf(was) : null;
+  const mark = held && { region: was.id === 'view', row: row?.dataset.id ?? null, sign: signature(was), nth: alike(row ?? root, signature(was), !!row).indexOf(was),
+    text: was.matches('input[type="text"]') ? { value: was.value, drawn: was.defaultValue, start: was.selectionStart, end: was.selectionEnd } : null };
+  draw();
+  // What a text field was drawn with, to tell later whether someone has typed in it since.
+  for (const input of root.querySelectorAll('input[type="text"]')) input.defaultValue = input.value;
+  if (!mark) return;
+  const region = doc.getElementById('view');
+  let target = region;
+  if (!mark.region) {
+    const scope = mark.row === null ? root : [...root.querySelectorAll('li.job')].find((item) => item.dataset.id === mark.row);
+    if (scope) {
+      const same = alike(scope, mark.sign, mark.row !== null)[Math.max(0, mark.nth)];
+      target = (same && !same.disabled ? same : null) ?? (mark.row !== null ? [...scope.querySelectorAll(FOCUSABLE)].find((el) => !el.disabled) : null) ?? region;
+    }
+  }
+  if (!target) return;
+  // Words typed but not yet taken up are carried over, unless the redraw brought a new value of its own.
+  if (mark.text && target.matches('input[type="text"]') && target.value === mark.text.drawn) { target.value = mark.text.value; target.setSelectionRange(mark.text.start, mark.text.end); }
+  target.focus({ preventScroll: true });
+}
+
 const PATHS = {
   queued: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11M8 5v3l2 1.5',
   resolving: 'M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 0 0 0-9M10.5 10.5L14 14',
