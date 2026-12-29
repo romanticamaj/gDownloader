@@ -1,4 +1,5 @@
 // Entry point of the downloads page: the engine, the queue and the settings.
+import { samePage } from '../core/reattach.mjs';
 import { cleanFolder, receiptLabel } from '../core/destination.mjs';
 import { loadDestination, saveDestination } from './destination-prefs.mjs';
 import { createAssembler } from './assemble.mjs';
@@ -168,7 +169,14 @@ async function resolveWait(id) {
     return;
   }
   if (job.reason === 'target' && job.detail === 'folder-forgotten') { location.hash = 'settings'; return; }
-  if (job.reason === 'source' && isWeb(job.pageUrl)) { await chrome.tabs.create({ url: job.pageUrl }); return; }
+  if (job.reason === 'source' && isWeb(job.pageUrl)) {
+    // The page as it is open now, brought forward; a new tab only when it is not open any more.
+    const open = (await chrome.tabs.query({}).catch(() => [])).find((tab) => samePage(tab.url, job.pageUrl));
+    if (!open) { await chrome.tabs.create({ url: job.pageUrl }); return; }
+    await chrome.tabs.update(open.id, { active: true });
+    await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
+    return;
+  }
   await retry();
 }
 

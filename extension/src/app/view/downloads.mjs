@@ -55,7 +55,8 @@ function actionsFor(job, t, act) {
   const move = (label, action, atEnd) => button(t(label), { kind: 'quiet', action, disabled: atEnd !== false, on: () => act(action, { id: job.id }) });
   switch (job.state) {
     case 'paused': return [b('action.resume', 'resume', ''), b('action.cancel', 'cancel')];
-    case 'waiting': return [b('action.cancel', 'cancel')];
+    // Another video where this one was: the saved parts stay, and starting over from the page as it is now is the user's choice.
+    case 'waiting': return [job.reason === 'source' && job.detail === 'not-same-video' ? b('action.restart', 'restart') : null, b('action.cancel', 'cancel')];
     case 'failed': return [job.reason === 'unsupported' ? null : RESTART.includes(job.reason) ? b('action.restart', 'restart', '') : b('action.retry', 'retry', ''), b('action.remove', 'remove')];
     // Chrome can show a file it saved itself, while it is still there; a folder the user chose is only known here by name.
     case 'completed': return [job.receipt?.backend === 'downloads' && job.file !== 'missing' ? b('action.reveal', 'reveal', '') : null, b('action.openPage', 'open-page'), b('action.remove', 'remove')];

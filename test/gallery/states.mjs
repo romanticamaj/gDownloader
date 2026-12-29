@@ -81,7 +81,13 @@ export const panels = {
 };
 
 export const SURFACES = {
-  app: { queue: { route: 'queue', ...queue }, 'queue-empty': { route: 'queue', jobs: [], progress: {} }, history: { route: 'history', ...history },
+  app: { queue: { route: 'queue', ...queue }, 'queue-empty': { route: 'queue', jobs: [], progress: {} },
+    // A link that stopped working: refused, known to have expired, and a page that now shows another video.
+    'queue-source': { route: 'queue', progress: {}, jobs: [
+      job('sa', 'Lecture 12: Signed links', 'waiting', { reason: 'source', detail: 'access-denied' }),
+      job('sb', '第 7 週 實作課錄影', 'waiting', { reason: 'source', detail: 'expired' }),
+      job('sc', 'Conference keynote 2026', 'waiting', { reason: 'source', detail: 'not-same-video' }),
+    ] }, history: { route: 'history', ...history },
     'history-empty': { route: 'history', jobs: [], progress: {} }, settings: { route: 'settings', jobs: [], progress: {}, settings }, doctor: { route: 'doctor', jobs: [], progress: {}, doctor },
     'doctor-idle': { route: 'doctor', jobs: [], progress: {}, doctor: { runnable: true, checks: null } }, 'doctor-running': { route: 'doctor', jobs: [], progress: {}, doctor: doctorRunning } },
   panel: panels,

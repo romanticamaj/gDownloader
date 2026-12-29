@@ -52,6 +52,9 @@ const en = {
 
   'wait.source': 'The link to this video expired or was refused.',
   'wait.source.action': 'Reopen the page',
+  'wait.source.expired': 'The link to this video has expired.',
+  'wait.source.source-gone': 'The page this video was on is closed, and only that page could fetch it.',
+  'wait.source.not-same-video': 'What the page shows now is not the video this download started from. The saved parts are kept and were not mixed.',
   'wait.source.help': 'Open the page and play the video. When the same video is seen again, the download continues with what is already saved.',
   'wait.permission': 'Access to this site was removed.',
   'wait.permission.action': 'Allow the site',
@@ -300,6 +303,9 @@ const zh = {
 
   'wait.source': '這支影片的連結過期了，或被伺服器拒絕。',
   'wait.source.action': '重新開啟頁面',
+  'wait.source.expired': '這支影片的連結已經過期。',
+  'wait.source.source-gone': '這支影片所在的頁面已經關閉，而只有那個頁面能取得它。',
+  'wait.source.not-same-video': '頁面現在顯示的不是這個下載原本的影片。已存的部分保留著，沒有混在一起。',
   'wait.source.help': '開啟頁面並播放影片。再次看到同一支影片時，下載會接著已存的部分繼續。',
   'wait.permission': '這個網站的存取權被移除了。',
   'wait.permission.action': '允許這個網站',

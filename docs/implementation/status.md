@@ -45,7 +45,7 @@ current progress.
 | 4.2 progress, details, controls | **done** | 4.1 | See evidence below |
 | 4.3 locales, themes, accessibility | **done** | 4.2, 2.3 | See evidence below |
 | 4.4 Doctor | **done** | 3.5 | See evidence below |
-| 5.1 source expiry and guided refresh | pending | 3.3, 2.2 | None |
+| 5.1 source expiry and guided refresh | **done** | 3.3, 2.2 | See evidence below |
 | 5.2 failure classes, quota | pending | 3.3 | None |
 | 5.3 resume after tab close and restart | pending | 3.3 | None |
 | 5.4 message validation and boundaries | pending | 2.3, 3.3 | None |
@@ -293,6 +293,26 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Not built: two checks the design suggested that need a particular page or video — what was detected on the current page, and fetching a small piece of a given source. The Doctor runs on the downloads page, which has no current page; the panel already says why a video cannot be downloaded.
 - Limits: free space is the browser's estimate for the extension's storage, not the disk the Downloads folder is on. The "register again" action is covered by the unit test of its trigger and was not exercised in the browser. The folder checks in the browser cover only the forgotten folder; a granted folder needs the real picker (owner's list).
 - Next ready: 5.1 source expiry and guided reopening.
+
+### 5.1 Source expiry, reopening the page, identity-checked reattach — 2026-12-29
+
+- Requirements / tests: LEASE-01/02/03, RESUME-02, IDENTITY-01; E13, E14, E15, E23.
+- Paths: `extension/src/core/lease.mjs` (a stated deadline and who stated it; judged at the moment of use), `core/reattach.mjs` (which sources of a page may be offered), `app/source-watch.mjs` (looks at open tabs showing a waiting job's page), `app/engine.mjs` (`offer`, the optional `refresh` provider, the lease check when a download starts, bounded asking), `engine-host.mjs`, `app-main.mjs` (the row's button brings the open page forward), `view/downloads.mjs`, `strings.mjs`; tests `test/core/lease.test.mjs`, `test/core/reattach.test.mjs`, `test/app/source-watch.test.mjs`, `test/app/engine.test.mjs`, `test/e2e/source-refresh.e2e.mjs`; gallery state `queue-source` with four screenshots.
+- RED: lease 4 and reattach 4 against stubs (compared values); engine 6 (three on the compared waiting reason, which the tests first named `forbidden` where the engine has always said `access-denied` — corrected in the tests — and then on `offer` not existing; three on the missing feature); source watch 5 of 6 against a stub (the sixth, "nothing waits, nothing is looked at", cannot fail against a stub and is a guard only); browser 2 against the page before wiring (one first on a selector of mine, corrected; then both on the job staying as it was). GREEN: `npm test` 366 pass, none skipped (FFmpeg present); `npm run check:ext` PASS (87 files); `python3 scripts/check_repository.py` PASS; `npm run test:e2e` 63 pass three times in a row (Chromium 161, macOS arm64). One earlier round had one failure: Chromium did not start within 180 s for a conversion test that this task does not touch; it did not recur.
+- What is delivered:
+  - A deadline is kept only when an adapter or the manifest states it; never from numbers in an address or cache headers, and unknown is never "expired". It is checked when the download starts, so time in the queue or asleep counts; a clock set back behind the sighting counts as close to the end. Past the deadline with nobody to ask, no request is sent and the job waits with `expired`.
+  - A job waiting for its source can be offered up to four sources. One is attached only when the layout is the same and a saved part fetched again has the same bytes; then only the missing parts are fetched. Measured with the signature in the directory directly above the parts, at the head of the path and in the host name: the dead address is not asked again, and one saved part is fetched once more as proof.
+  - Other content under the same layout, or another layout: not attached, the job waits with `not-same-video`, its own source and every staged byte unchanged; the row then also offers starting over.
+  - With the page open, the engine asks it when a request is refused or a stated deadline is near, at most twice per job until someone acts; a page with nothing new, or one that fails, leaves the job waiting with its work.
+  - In Chromium: the link is rotated mid-download; the row says the link expired or was refused and offers the page; the button brings the open tab forward rather than opening a second one; nothing happens while the page still shows the dead link; after the page is loaded again and plays, the download completes without further action, asks nothing more of the dead address, fetches fewer than all parts, and the saved MP4 has every frame and decodes cleanly. With other bytes under the same names it is not attached, the staged files are the same before and after, and no part is requested during the following 11 s.
+- Decisions: the extension never reloads the page, signs in, or plays; it only looks at tabs already showing the job's page, every 5 s while a job waits for its source. An address already offered to a job is not offered again until the job is started over. Sign-in data is never copied: requests go through the browser session as before.
+- Limits:
+  - No part of the product states a deadline today (no adapter does, and the manifests read here carry none), so the deadline paths are covered by the engine tests only. A deadline is checked when a download starts, not on a timer during a long transfer; a link dying mid-transfer is handled when a request is refused.
+  - A job that stopped before anything was saved has nothing to compare: it takes the page's source only when exactly one is in question. A page that swapped its video in the same place before the first part was saved would be taken as the same.
+  - Finding the page relies on the site still being allowed; the page's address must be the same apart from its fragment.
+  - The second downloads tab does not run the watcher (only the tab that runs the engine does).
+  - 429 with Retry-After and the finite retry policy are from task 3.2 and unchanged here. A logged-in real site is on the owner's list.
+- Next ready: 5.2 failure classes and wording, quota and a full disk.
 
 ## Reference experiments
 

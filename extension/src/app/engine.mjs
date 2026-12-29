@@ -7,6 +7,7 @@
 //   assemble     ({ job, layout, stage, signal }) => artifact      (task 3.4)
 //   deliver      ({ job, artifact, signal }) => receipt            (task 3.5)
 //   canReach     (url) => whether the extension has access to that address's origin
+//   refresh      (job) => the job's source as its page shows it now: a candidate, several, or null. Optional.
 //
 // A job that is started again always resolves its source afresh; finished parts are
 // reused only when the layout is the same and a freshly fetched part equals the staged
@@ -15,6 +16,7 @@ import { cleanEstimate } from '../core/progress.mjs';
 import { MAX_RANGE_BYTES } from '../core/constants.mjs';
 import { planKey, probeUnits, resumeDecision } from '../core/identity.mjs';
 import { normalizeDestination } from '../core/destination.mjs';
+import { createLease, dispatchDecision } from '../core/lease.mjs';
 import { ACTIVE_STATES, acceptsWrite, createJob, findDuplicate, jobKey, transition } from '../core/job.mjs';
 import { fileName, reserveName, sanitizeTitle } from '../core/naming.mjs';
 import { buildPlan } from '../core/plan.mjs';
@@ -28,6 +30,7 @@ const MAX_WHOLE_FILE_BYTES = 2 ** 40;
 const COMMANDS = ['pause', 'resume', 'retry', 'restart', 'cancel', 'remove', 'move-up', 'move-down'];
 const CONTAINERS = ['mp4', 'webm', 'mkv', 'mov', 'm4a', 'mp3'];
 const urlOf = (resource) => (typeof resource === 'string' ? resource : resource.url);
+const MAX_OFFERS = 4;
 const problem = (kind, extra = {}) => Object.assign(new Error(kind), { kind }, extra);
 const deferred = () => { let resolve; let reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); promise.catch(() => {}); return { promise, resolve, reject }; };
 
@@ -45,8 +48,9 @@ function containerOf(url) {
 }
 
 export function createEngine({ jobs, root, contextsFor, assemble, deliver, canReach = async () => true, now = () => Date.now(), sleep = defaultSleep,
-  newId = defaultId, limits: given = {}, onProgress = () => {}, backends = ['downloads', 'directory'] }) {
-  const limits = { ...LIMITS, rangeBytes: MAX_RANGE_BYTES, ...given };
+  newId = defaultId, limits: given = {}, onProgress = () => {}, backends = ['downloads', 'directory'], refresh = null }) {
+  const limits = { ...LIMITS, rangeBytes: MAX_RANGE_BYTES, maxSourceAsks: 2, leaseMarginMs: 60000, ...given };
+  const asks = new Map(); // how often a job's page was asked for a fresh source since someone last acted on it
   const runs = new Map();
   const starting = new Set();
   const chains = new Map();
@@ -140,6 +144,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
       case 'changed': return { type: 'wait', reason: 'source', detail: 'content-changed' };
       case 'identity': return { type: 'wait', reason: 'source', detail: error.detail };
       case 'source-gone': return { type: 'wait', reason: 'source', detail: 'source-gone' };
+      case 'source-expired': return { type: 'wait', reason: 'source', detail: 'expired' };
       case 'network': case 'stalled': case 'truncated': return { type: 'wait', reason: 'network' };
       case 'http': {
         const verdict = classifyFailure({ status: error.status });
@@ -172,14 +177,12 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     }
   }
 
-  // Resolve the source into units to fetch, prove identity when work exists, and open the stage for this run.
-  async function prepare(run, job) {
+  // Read a source and lay out what there is to fetch from it. Nothing is written.
+  async function resolveSource(run, job, source) {
     const { signal } = run.control;
-    const source = job.candidate ?? {};
     const top = requestPolicy(source.url, { namedBy: source.frameUrl, observed: source.evidence === 'observed', witness: source.witness ?? 'browser', intent: 'download' });
     if (!top.allowed) throw problem('refused', { reason: top.reason });
-    const transport = createTransport(contextsFor(job));
-    run.transport = transport;
+    const transport = createTransport(contextsFor(source === job.candidate ? job : { ...job, candidate: source }));
 
     let plan;
     const namers = [];
@@ -228,16 +231,96 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     const layout = { type: plan.type, duration: plan.duration ?? null,
       tracks: plan.tracks.map((track, index) => ({ kind: track.kind, container: track.container, units: metas[index].units.length, init: Boolean(track.init), whole: Boolean(track.file), info: track.info ?? {}, duration: track.duration ?? null })) };
 
+    return { plan, metas, key, layout, transport };
+  }
+
+  // The work on disk belongs to this source only if the layout is the same and a part fetched again is the same bytes.
+  async function proveSame(run, job, found, committed) {
+    if (found.key !== job.planKey) throw problem('identity', { detail: 'layout-changed' });
+    run.transport = found.transport;
+    const probes = [];
+    for (const { track, unit } of probeUnits(found.plan, committed)) probes.push(await sameAsStaged(run, found.metas[track].units[unit], track, unit));
+    const decision = resumeDecision({ storedKey: job.planKey, freshKey: found.key, committed: Object.keys(committed).length > 0, probes });
+    if (decision.action !== 'resume') throw problem('identity', { detail: decision.reason });
+  }
+
+  const leaseFor = (candidate, at, epoch) => createLease({ observedAt: at, expiresAt: candidate.expiresAt, authority: candidate.expiryAuthority, epoch,
+    provider: refresh && Number.isInteger(candidate.tabId) && typeof candidate.documentId === 'string' ? 'page' : null });
+
+  // What may stand in for a job's source: a web address of the same kind, seen in a known page. Everything else about the job stays.
+  function cleanOffer(job, offer) {
+    if (!offer || typeof offer.url !== 'string' || !/^https?:\/\//i.test(offer.url) || offer.kind !== job.candidate?.kind) return null;
+    if (!Number.isInteger(offer.tabId) || typeof offer.documentId !== 'string') return null;
+    const out = { url: offer.url, kind: offer.kind, tabId: offer.tabId, documentId: offer.documentId };
+    for (const key of ['frameUrl', 'evidence', 'witness', 'expiryAuthority']) if (typeof offer[key] === 'string') out[key] = offer[key];
+    if (typeof offer.expiresAt === 'number') out.expiresAt = offer.expiresAt;
+    return out;
+  }
+
+  // Ask the page the job came from for the source as it is now. Bounded per job, so a page that keeps handing out dead addresses is not asked for ever.
+  async function ask(job) {
+    if (!refresh || job.candidate?.lease?.provider !== 'page' || (asks.get(job.id) ?? 0) >= limits.maxSourceAsks) return [];
+    asks.set(job.id, (asks.get(job.id) ?? 0) + 1);
+    try { return [].concat((await refresh(job)) ?? []).map((offer) => cleanOffer(job, offer)).filter(Boolean).slice(0, MAX_OFFERS); } catch { return []; }
+  }
+
+  function amend(id, change) {
+    const step = async () => {
+      const job = jobs.get(id);
+      const next = job ? change(job) : null;
+      if (next) await jobs.put({ ...next, updatedAt: now() });
+      return next;
+    };
+    const chained = (chains.get(id) ?? Promise.resolve()).then(step, step);
+    chains.set(id, chained.catch(() => {}));
+    return chained;
+  }
+
+  // Resolve the source into units to fetch, prove identity when work exists, and open the stage for this run.
+  async function prepare(run, job) {
+    const { signal } = run.control;
     const fresh = job.state === 'resolving';
     await run.stage.reconcile();
     const committed = run.stage.committed();
-    if (!fresh) {
-      if (key !== job.planKey) throw problem('identity', { detail: 'layout-changed' });
-      const probes = [];
-      for (const { track, unit } of probeUnits(plan, committed)) probes.push(await sameAsStaged(run, metas[track].units[unit], track, unit));
-      const decision = resumeDecision({ storedKey: job.planKey, freshKey: key, committed: Object.keys(committed).length > 0, probes });
-      if (decision.action !== 'resume') throw problem('identity', { detail: decision.reason });
+
+    // Offers are taken by this run and tried once; a run that ends leaves none behind.
+    let offers = (Array.isArray(job.offers) ? job.offers : []).map((offer) => cleanOffer(job, offer)).filter(Boolean);
+    if (job.offers) await amend(run.id, (found) => (found.offers ? { ...found, offers: null } : null));
+    if (!offers.length) {
+      // A stated deadline is judged now, not when the download was added.
+      const decision = dispatchDecision(job.candidate?.lease ?? null, now(), { marginMs: limits.leaseMarginMs });
+      if (decision.action === 'refresh-first') offers = await ask(job);
+      if (!offers.length && decision.state === 'expired') throw problem('source-expired');
     }
+
+    let found = null;
+    if (offers.length) {
+      // Nothing on disk to compare with: only an offer that cannot be mistaken for another video is taken.
+      if (fresh && offers.length > 1) throw problem('identity', { detail: 'not-same-video' });
+      let refusal = null;
+      for (const offer of offers) {
+        const source = { ...job.candidate, ...offer };
+        delete source.lease;
+        try {
+          const candidate = await resolveSource(run, job, source);
+          if (!fresh) await proveSame(run, job, candidate, committed);
+          found = candidate;
+          const { expiresAt, expiryAuthority, ...kept } = source;
+          const attached = { ...kept, lease: leaseFor(source, now(), run.epoch) };
+          if (!(await amend(run.id, (record) => (acceptsWrite(record, run.epoch) ? { ...record, candidate: attached } : null)))) throw problem('aborted');
+          break;
+        } catch (error) {
+          if (signal.aborted || error?.kind === 'aborted') throw error;
+          refusal = refusal?.kind === 'identity' ? refusal : error;
+        }
+      }
+      if (!found) throw refusal?.kind === 'identity' ? problem('identity', { detail: 'not-same-video' }) : refusal;
+    } else {
+      found = await resolveSource(run, job, job.candidate ?? {});
+      if (!fresh) await proveSame(run, job, found, committed);
+    }
+    const { plan, metas, key, layout } = found;
+    run.transport = found.transport;
     await run.stage.begin({ epoch: run.epoch, planKey: key, reset: fresh });
     await run.stage.putNote('layout', layout);
 
@@ -368,7 +451,12 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
       await Promise.allSettled([...run.tasks]);
       if (!stopped) {
         await run.stage?.checkpoint().catch(() => {});
-        if (event) await apply(run.id, event, mine).catch(() => {});
+        const waiting = event ? await apply(run.id, event, mine).catch(() => null) : null;
+        // Stopped because the source refused: where a page can be asked for the source as it is now, ask, and go on if it has one.
+        if (waiting?.state === 'waiting' && waiting.reason === 'source' && ['http', 'source-expired', 'source-gone'].includes(error?.kind)) {
+          const offers = await ask(waiting);
+          if (offers.length) await takeOffers(run.id, offers).catch(() => {});
+        }
       }
     } finally {
       run.phase = 'ended';
@@ -384,6 +472,14 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     if (!run) return;
     run.control.abort();
     await run.done;
+  }
+
+  // Hand a waiting job the sources to try and put it back in line.
+  function takeOffers(id, offers) {
+    return amend(id, (job) => {
+      if (job.state !== 'waiting' || job.reason !== 'source') throw new Error(`Cannot offer a source to a job that is not waiting for one (${job.state})`);
+      return { ...transition(job, { type: 'resume' }, now()), offers };
+    });
   }
 
   const during = async (work) => { ops += 1; try { return await work(); } finally { ops -= 1; pump(); checkIdle(); } };
@@ -415,7 +511,8 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
       const taken = new Set(jobs.list().filter((job) => !['completed', 'canceled'].includes(job.state) && sameFolder(job) && job.fileName).map((job) => job.fileName));
       const container = candidate.audioOnly === true ? 'm4a' : candidate.kind === 'file' ? containerOf(candidate.url) : 'mp4';
       const name = reserveName(fileName(title, container, { date: new Date(at).toISOString().slice(0, 10), id: id.slice(0, 8) }), taken);
-      const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination, createdAt: at, candidate, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name, estimate: cleanEstimate(request.estimate) };
+      const { expiresAt, expiryAuthority, ...source } = candidate;
+      const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination, createdAt: at, candidate: { ...source, lease: leaseFor(candidate, at, 0) }, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name, estimate: cleanEstimate(request.estimate) };
       await jobs.put(job);
       return { job, existing: false };
     }),
@@ -423,6 +520,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     command: (id, type) => during(async () => {
       if (!COMMANDS.includes(type)) throw new Error(`Unknown command: ${type}`);
       if (type === 'pause') { await apply(id, { type: 'pause' }); await endRun(id); }
+      if (type === 'resume' || type === 'retry' || type === 'restart') asks.delete(id);
       if (type === 'resume' || type === 'retry') await apply(id, { type: 'resume' });
       if (type === 'restart') await apply(id, { type: 'retry', restart: true });
       if (type === 'cancel') { await apply(id, { type: 'cancel' }); await endRun(id); await removeStage(root, id); }
@@ -452,6 +550,17 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
      * The source page was opened again: point a stopped job at its new document. Only the tab and
      * document change; what is downloaded, and on whose word, stays as it was when the job was made.
      */
+    offer: (id, given) => during(async () => {
+      const job = jobs.get(id);
+      const list = [].concat(given ?? []);
+      if (!list.length || list.length > MAX_OFFERS || list.some((offer) => !offer || typeof offer.url !== 'string' || !/^https?:\/\//i.test(offer.url) || !Number.isInteger(offer.tabId) || typeof offer.documentId !== 'string')) throw new Error('Invalid source');
+      if (!job) throw new Error('No such job');
+      if (job.state !== 'waiting' || job.reason !== 'source') throw new Error(`Cannot offer a source to a job that is not waiting for one (${job.state})`);
+      const offers = list.map((offer) => cleanOffer(job, offer));
+      if (offers.some((offer) => !offer)) throw new Error('Invalid source');
+      asks.delete(id);
+      await takeOffers(id, offers);
+    }),
     resupply: (id, context) => during(async () => {
       const keys = Object.keys(context ?? {});
       if (!Number.isInteger(context?.tabId) || typeof context.documentId !== 'string' || keys.some((key) => key !== 'tabId' && key !== 'documentId')) throw new Error('Invalid source page');

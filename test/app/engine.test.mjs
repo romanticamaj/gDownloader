@@ -37,7 +37,7 @@ async function concatenate({ layout, stage }) {
   return { sha: hash.digest('hex'), bytes };
 }
 
-async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirectory(), net = fakeNet(), assemble = concatenate, contexts, canReach, onProgress } = {}) {
+async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirectory(), net = fakeNet(), assemble = concatenate, contexts, canReach, onProgress, refresh } = {}) {
   const jobs = await openJobStore(area);
   const delays = [];
   const history = {};
@@ -45,13 +45,13 @@ async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirecto
   let clock = 1000;
   let n = 0;
   const engine = createEngine({
-    jobs, root, limits, canReach, onProgress, backends: ['test'],
+    jobs, root, limits, canReach, onProgress, refresh, backends: ['test'],
     contextsFor: contexts ?? (() => [{ name: 'extension', fetch: net.fetch }]),
     assemble, deliver: async ({ job, artifact }) => ({ backend: 'test', name: job.fileName, bytes: artifact.bytes, sha: artifact.sha }),
     now: () => (clock += 1), newId: () => `job${n += 1}`,
     sleep: async (ms, signal) => { delays.push(ms); await tick(1); if (signal?.aborted) throw new DOMException('aborted', 'AbortError'); },
   });
-  return { engine, jobs, root, net, area, delays, history, state: (id) => jobs.get(id)?.state ?? null, job: (id) => jobs.get(id) };
+  return { engine, jobs, root, net, area, delays, history, state: (id) => jobs.get(id)?.state ?? null, job: (id) => jobs.get(id), advance: (ms) => { clock += ms; }, time: () => clock };
 }
 
 test('a stream is downloaded part by part, each once, and the job completes only with a receipt', async () => {
@@ -585,4 +585,150 @@ test('the size estimated before the download was asked for is kept with the job,
   const second = (await w.engine.enqueue(request('j2', b.url, { estimate: { bytes: 'huge' } }))).job;
   assert.deepEqual([first.estimate, second.estimate], [{ bytes: 5000, low: 4000, high: 6000 }, null]);
   assert.deepEqual(w.job(first.id).estimate, { bytes: 5000, low: 4000, high: 6000 });
+});
+
+// --- a fresh source for a waiting download (RESUME-02, IDENTITY-01, LEASE-01..03; E13, E14, E15, E23) ---
+
+const why = (w, id) => [w.job(id).state, w.job(id).reason, w.job(id).detail];
+const fresh = (url, extra = {}) => ({ url, kind: 'hls', frameUrl: PAGE, evidence: 'observed', tabId: 9, documentId: 'NEW', ...extra });
+
+for (const [where, oldTag, newTag, newHost] of [
+  ['in the directory directly above the parts', 'j1/sigAAA', 'j1/sigBBB', undefined],
+  ['at the head of the path', 'sigAAA/j1', 'sigBBB/j1', undefined],
+  ['in the host name', 'j1', 'j1', 'https://e2.site.example'],
+]) {
+  test(`a download waiting for its source continues from a fresh address of the same video, signature ${where}: only what is missing is fetched`, async () => {
+    const w = await world();
+    const old = hls(w.net, oldTag, 8);
+    const now = hls(w.net, newTag, 8, newHost ? { host: newHost } : {});
+    for (let n = 0; n < 12; n += 1) w.net.fail(new RegExp(`^${old.base.replace(/[.]/g, '\\.')}seg-[3-7]\\.ts$`), { status: 403 });
+    await w.engine.start();
+    const id = (await w.engine.enqueue(request('j1', old.url, { candidate: { tabId: 4, documentId: 'OLD' } }))).job.id;
+    await w.engine.settled();
+    assert.deepEqual(why(w, id), ['waiting', 'source', 'access-denied']);
+    const kept = (await (await openStage(w.root, id)).reconcile()).kept;
+    assert.ok(kept >= 3 && kept < 8, `some parts are on disk: ${kept}`);
+    w.net.clear();
+    await w.engine.offer(id, fresh(now.url));
+    await w.engine.settled();
+    assert.deepEqual(why(w, id), ['completed', null, null]);
+    assert.equal(w.job(id).receipt.sha, old.expected, 'the file is whole and in order');
+    assert.deepEqual([w.job(id).candidate.url, w.job(id).candidate.tabId, w.job(id).candidate.documentId], [now.url, 9, 'NEW'], 'the job now names the fresh source and the page that showed it');
+    const from = (base, i) => w.net.count(new RegExp(`^${base.replace(/[.]/g, '\\.')}seg-${i}\\.ts$`));
+    assert.equal(w.net.log.filter((entry) => entry.url.startsWith(old.base)).length, 0, 'the dead address is not asked again');
+    let again = 0;
+    for (let i = 0; i < 8; i += 1) again += from(now.base, i);
+    assert.equal(again, 8 - kept + 1, 'the missing parts, and one kept part fetched once more to prove it is the same video');
+  });
+}
+
+test('a fresh address that is another video, or the same video cut differently, is not attached: the job goes on waiting and nothing staged is touched', async () => {
+  const w = await world();
+  const old = hls(w.net, 'j1/sigA', 6);
+  const other = hls(w.net, 'j1/sigB', 6, { seed: 40 });
+  const shorter = hls(w.net, 'j1/sigC', 5);
+  const right = hls(w.net, 'j1/sigD', 6);
+  for (let n = 0; n < 12; n += 1) w.net.fail(/\/j1\/sigA\/seg-[2-5]\.ts$/, { status: 403 });
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('j1', old.url))).job.id;
+  await w.engine.settled();
+  const staged = async () => { const stage = await openStage(w.root, id); await stage.reconcile(); return JSON.stringify([stage.committed(), stage.bytes(), stage.meta().planKey]); };
+  const before = await staged();
+  await w.engine.offer(id, fresh(other.url));
+  await w.engine.settled();
+  assert.deepEqual(why(w, id), ['waiting', 'source', 'not-same-video'], 'same layout, other bytes');
+  assert.equal(w.job(id).candidate.url, old.url, 'the job still names its own source');
+  assert.equal(w.job(id).offer ?? null, null);
+  assert.equal(await staged(), before);
+  await w.engine.offer(id, fresh(shorter.url));
+  await w.engine.settled();
+  assert.deepEqual(why(w, id), ['waiting', 'source', 'not-same-video'], 'another layout');
+  assert.equal(await staged(), before);
+  // What may be offered at all: the same kind of source, a web address, to a job that is waiting for one.
+  await assert.rejects(() => w.engine.offer(id, fresh(right.url, { kind: 'dash' })), /Invalid/);
+  await assert.rejects(() => w.engine.offer(id, fresh('file:///etc/passwd')), /Invalid/);
+  await assert.rejects(() => w.engine.offer(id, { ...fresh(right.url), tabId: 'x' }), /Invalid/);
+  await assert.rejects(() => w.engine.offer('nope', fresh(right.url)), /No such job/);
+  await w.engine.offer(id, fresh(right.url));
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).receipt.sha], ['completed', old.expected], 'the right one is still accepted afterwards');
+  const done = (await w.engine.enqueue(request('j2', hls(w.net, 'j2', 2).url))).job.id;
+  await w.engine.settled();
+  await assert.rejects(() => w.engine.offer(done, fresh(right.url)), /not waiting/);
+});
+
+test('a stated deadline is checked when the download starts: past it, with nobody to ask, no request is sent; with a page to ask, the fresh source is used', async () => {
+  const asked = [];
+  const net = fakeNet();
+  const renewed = hls(net, 'late/sigNEW', 4);
+  const w = await world({ net, limits: { maxActiveJobs: 1 }, refresh: async (job) => { asked.push(job.id); return job.title === 'Video with-page' ? fresh(renewed.url) : null; } });
+  const blocker = hls(w.net, 'first', 3);
+  const gate = w.net.gate(/\/first\/seg-/);
+  const dead = hls(w.net, 'late/sigOLD', 4);
+  const open = hls(w.net, 'open', 3);
+  await w.engine.start();
+  const first = (await w.engine.enqueue(request('first', blocker.url))).job.id;
+  await until(() => w.state(first) === 'downloading', 'the first to start');
+  const deadline = w.time() + 600000;
+  const alone = (await w.engine.enqueue(request('alone', dead.url, { candidate: { expiresAt: deadline, expiryAuthority: 'adapter' } }))).job.id;
+  const paged = (await w.engine.enqueue(request('with-page', dead.url, { videoKey: 'v2', candidate: { expiresAt: deadline, expiryAuthority: 'adapter', tabId: 4, documentId: 'DOC' } }))).job.id;
+  const guessed = (await w.engine.enqueue(request('guessed', open.url, { candidate: { expiresAt: deadline, expiryAuthority: 'url' } }))).job.id;
+  assert.deepEqual([w.job(alone).candidate.lease.expiresAt, w.job(alone).candidate.lease.provider, w.job(paged).candidate.lease.provider, w.job(guessed).candidate.lease.expiresAt], [deadline, null, 'page', null]);
+  // The queue holds them past the deadline.
+  w.advance(3600000);
+  w.net.clear();
+  gate.release();
+  await w.engine.settled();
+  assert.deepEqual(why(w, alone), ['waiting', 'source', 'expired']);
+  assert.equal(w.net.log.filter((entry) => entry.url.startsWith(dead.base)).length, 0, 'nothing was asked of the dead address');
+  assert.deepEqual([w.job(paged).state, w.job(paged).receipt.sha, w.job(paged).candidate.url], ['completed', renewed.expected, renewed.url]);
+  assert.deepEqual(asked, [paged], 'only the job with a page behind it could ask, and asked once');
+  assert.equal(w.state(guessed), 'completed', 'a deadline nobody with standing stated is not a deadline');
+  assert.equal(w.job(paged).candidate.lease.expiresAt, null, 'the fresh source came without a stated deadline, so none is kept');
+});
+
+test('refused in the middle with a page to ask: a fresh source is fetched and the download goes on by itself; asking is bounded, and a page with nothing new leaves the job waiting', async () => {
+  const asked = [];
+  let answer = null;
+  const w = await world({ refresh: async (job) => { asked.push(job.id); return typeof answer === 'function' ? answer() : answer; } });
+  const old = hls(w.net, 'm/sig1', 8);
+  const next = hls(w.net, 'm/sig2', 8);
+  for (let n = 0; n < 12; n += 1) w.net.fail(/\/m\/sig1\/seg-[4-7]\.ts$/, { status: 403 });
+  answer = fresh(next.url);
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('m', old.url, { candidate: { tabId: 4, documentId: 'DOC' } }))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).receipt.sha], ['completed', old.expected]);
+  assert.ok(w.history[id].includes('waiting'), 'it did stop for its source in between');
+  assert.equal(asked.length, 1);
+
+  // A page that keeps handing out an address that is refused too: asked a bounded number of times, then left to the user.
+  asked.length = 0;
+  const deadA = hls(w.net, 'n/sig1', 6);
+  const deadB = hls(w.net, 'n/sig2', 6);
+  for (let n = 0; n < 60; n += 1) { w.net.fail(/\/n\/sig1\/seg-[3-5]\.ts$/, { status: 403 }); w.net.fail(/\/n\/sig2\/seg-[3-5]\.ts$/, { status: 403 }); }
+  let turn = 0;
+  answer = () => fresh((turn += 1) % 2 ? deadB.url : deadA.url);
+  const stuck = (await w.engine.enqueue(request('n', deadA.url, { candidate: { tabId: 4, documentId: 'DOC' } }))).job.id;
+  await w.engine.settled();
+  assert.deepEqual(why(w, stuck), ['waiting', 'source', 'access-denied']);
+  assert.equal(asked.length, 2, 'asked twice by itself, not for ever');
+
+  // A page that has nothing, or fails: waiting, with the work kept. Trying by hand asks again.
+  asked.length = 0;
+  answer = () => { throw new Error('tab closed'); };
+  const none = hls(w.net, 'o/sig1', 4);
+  for (let n = 0; n < 12; n += 1) w.net.fail(/\/o\/sig1\/seg-[2-3]\.ts$/, { status: 403 });
+  const quiet = (await w.engine.enqueue(request('o', none.url, { candidate: { tabId: 4, documentId: 'DOC' } }))).job.id;
+  await w.engine.settled();
+  assert.deepEqual(why(w, quiet), ['waiting', 'source', 'access-denied']);
+  assert.equal(asked.length, 1);
+  assert.ok((await (await openStage(w.root, quiet)).reconcile()).kept >= 2);
+  // No page behind the job: nobody is asked.
+  asked.length = 0;
+  const bare = hls(w.net, 'p/sig1', 4);
+  for (let n = 0; n < 12; n += 1) w.net.fail(/\/p\/sig1\/seg-[2-3]\.ts$/, { status: 403 });
+  const lonely = (await w.engine.enqueue(request('p', bare.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([why(w, lonely), asked.length], [['waiting', 'source', 'access-denied'], 0]);
 });

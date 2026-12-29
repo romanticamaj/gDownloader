@@ -8,8 +8,11 @@ import { openHandleStore } from './handle-store.mjs';
 import { openJobStore } from './job-store.mjs';
 import { pageFetch } from './page-fetch.mjs';
 import { canPin, pinningFetch } from './pin.mjs';
+import { resolveTab } from './resolve.mjs';
+import { createSourceWatch } from './source-watch.mjs';
 
 const LOCK = 'gdl-engine';
+const SOURCE_LOOK_MS = 5000;
 
 /** root: the extension's private file system. spawn(): starts the conversion worker. onHost(): this page now runs the engine. */
 export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Request, spawn, onProgress = () => {}, onHost = () => {} }) {
@@ -17,8 +20,11 @@ export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Reques
   const handles = openHandleStore(indexedDB);
   const request = pinningFetch(fetch, Request);
   const pin = canPin(Request) ? 'option' : 'none';
+  // A download that waits for its source is handed what its page shows, when that page is open; the engine decides whether it is the same video.
+  const sources = createSourceWatch({ listJobs: () => jobs.list(), tabs: chrome.tabs, resolve: (tabId) => resolveTab({ chrome, fetch: request }, tabId), offer: (id, offers) => engine.offer(id, offers) });
   const engine = createEngine({
     jobs, root, onProgress,
+    refresh: (job) => sources.find(job),
     assemble: createAssembler({ spawn }),
     deliver: createDeliver({ downloads: downloadsBackend({ chrome }), directory: directoryBackend({ handles }) }),
     canReach: (url) => chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] }).catch(() => false),
@@ -45,6 +51,7 @@ export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Reques
     await engine.start();
     chrome.runtime.onMessage.addListener(onMessage);
     hosting = true;
+    setInterval(() => { sources.tick().catch(() => {}); }, SOURCE_LOOK_MS);
     onHost();
     await new Promise(() => {}); // held for as long as the page lives
   });
