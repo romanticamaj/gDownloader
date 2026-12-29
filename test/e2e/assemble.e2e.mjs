@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { decodeErrors, hasFfmpeg, mediaFixtures, probe, topLevelBoxes } from '../helpers/media-fixtures.mjs';
 import { startSite } from '../helpers/mock-site.mjs';
-import { MOCK_HOSTS, eventually, launchExtension } from './helpers/extension.mjs';
+import { BENCH, MOCK_HOSTS, eventually, launchExtension } from './helpers/extension.mjs';
 
 const skip = hasFfmpeg() ? false : 'needs ffmpeg and ffprobe';
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -22,7 +22,7 @@ async function world() {
   site.page('watch', '<h1>Watch</h1>');
   const mounts = Object.fromEntries(['file', 'hls-ts', 'hls-fmp4', 'hls-split', 'hls-long', 'dash-number', 'dash-single', 'other'].map((name) => [name, site.mount(name, path.join(fx.root, name))]));
   const ext = await launchExtension({ hosts: MOCK_HOSTS });
-  const app = await ext.open('app.html');
+  const app = await ext.open(BENCH);
   const waiting = new Map();
   const saved = (name) => { if (!waiting.has(name)) { let done; const promise = new Promise((resolve) => { done = resolve; }); waiting.set(name, { promise, done }); } return waiting.get(name); };
   app.on('download', async (download) => { const name = download.suggestedFilename(); await download.saveAs(path.join(dir, name)); saved(name).done(); });
@@ -45,7 +45,7 @@ async function world() {
       URL.revokeObjectURL(url);
       return { backend: 'test', name: job.fileName, bytes: artifact.bytes, container: artifact.container, type: artifact.blob.type, assembly: artifact.report };
     };
-    const engine = createEngine({ jobs, root, assemble, deliver, limits: { rangeBytes: 100000 }, contextsFor: () => [{ name: 'extension', fetch: (url, init) => fetch(url, init) }] });
+    const engine = createEngine({ jobs, root, backends: ['test'], assemble, deliver, limits: { rangeBytes: 100000 }, contextsFor: () => [{ name: 'extension', fetch: (url, init) => fetch(url, init) }] });
     window.gd = { jobs, engine, root, assemble, progress };
     await engine.start();
   });

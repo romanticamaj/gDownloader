@@ -35,13 +35,13 @@ export const queue = {
 export const history = {
   jobs: [
     job('k', 'Lesson 2: Planning the download', 'completed', { finishedAt: Date.UTC(2026, 11, 28, 9, 30), receipt: { backend: 'downloads', label: 'Downloads/gDownloader/Lesson 2 - Planning the download.mp4', bytes: 1204000000 } }),
-    job('l', '期中複習 第 3 堂', 'completed', { finishedAt: Date.UTC(2026, 11, 27, 14, 5), receipt: { backend: 'folder', label: 'Courses/期中複習 第 3 堂.mp4', bytes: 688000000 } }),
+    job('l', '期中複習 第 3 堂', 'completed', { finishedAt: Date.UTC(2026, 11, 27, 14, 5), receipt: { backend: 'directory', label: 'Courses/期中複習 第 3 堂.mp4', bytes: 688000000 } }),
     job('m', 'Old teaser', 'canceled', { finishedAt: Date.UTC(2026, 11, 26, 8, 0) }),
   ],
   progress: {},
 };
 
-export const settings = { editable: true, destination: 'downloads', folderLabel: null, subfolder: 'gDownloader', maxHeight: 1080, heights: [2160, 1440, 1080, 720, 480],
+export const settings = { editable: true, destinationEditable: true, destination: 'downloads', folderLabel: null, subfolder: 'gDownloader', maxHeight: 1080, heights: [2160, 1440, 1080, 720, 480],
   parallel: 2, notify: true, sites: ['learn.example', 'video.example.org'], allSites: false, storageBytes: 912000000 };
 
 export const doctor = { runnable: true, checks: [

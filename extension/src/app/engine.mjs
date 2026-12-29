@@ -13,6 +13,7 @@
 // one. When that cannot be shown the job waits with the work kept, and says why.
 import { MAX_RANGE_BYTES } from '../core/constants.mjs';
 import { planKey, probeUnits, resumeDecision } from '../core/identity.mjs';
+import { normalizeDestination } from '../core/destination.mjs';
 import { ACTIVE_STATES, acceptsWrite, createJob, findDuplicate, jobKey, transition } from '../core/job.mjs';
 import { fileName, reserveName, sanitizeTitle } from '../core/naming.mjs';
 import { buildPlan } from '../core/plan.mjs';
@@ -43,7 +44,7 @@ function containerOf(url) {
 }
 
 export function createEngine({ jobs, root, contextsFor, assemble, deliver, canReach = async () => true, now = () => Date.now(), sleep = defaultSleep,
-  newId = defaultId, limits: given = {}, onProgress = () => {} }) {
+  newId = defaultId, limits: given = {}, onProgress = () => {}, backends = ['downloads', 'directory'] }) {
   const limits = { ...LIMITS, rangeBytes: MAX_RANGE_BYTES, ...given };
   const runs = new Map();
   const starting = new Set();
@@ -124,8 +125,10 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     if (error?.assembly && error.kind !== 'quota' && error.kind !== 'stage-lost') return { type: 'fail', reason: 'assembly', detail: error.kind };
     switch (error?.kind) {
       case 'refused': return { type: 'fail', reason: 'not-allowed', detail: error.reason ?? null };
-      case 'quota': return { type: 'wait', reason: 'quota' };
-      case 'permission': return { type: 'wait', reason: 'permission', detail: error.origin };
+      case 'quota': return { type: 'wait', reason: 'quota', detail: error.detail ?? null };
+      case 'permission': return { type: 'wait', reason: 'permission', detail: error.origin ?? error.detail ?? null };
+      // The destination could not take the file (destinations.mjs). The parts stay; nothing is saved elsewhere instead.
+      case 'target': return { type: 'wait', reason: 'target', detail: error.detail ?? null };
       case 'changed': return { type: 'wait', reason: 'source', detail: 'content-changed' };
       case 'identity': return { type: 'wait', reason: 'source', detail: error.detail };
       case 'source-gone': return { type: 'wait', reason: 'source', detail: 'source-gone' };
@@ -315,7 +318,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     run.phase = 'delivery';
     pump();
     if (job.state !== 'exporting' && !(await apply(run.id, { type: 'assembled' }, mine))) throw problem('aborted');
-    const receipt = await deliver({ job, artifact, signal: run.control.signal });
+    const receipt = await deliver({ job, artifact, signal: run.control.signal, stage: run.stage });
     if (!(await apply(run.id, { type: 'exported', receipt }, mine))) throw problem('aborted');
     run.delivered = true;
   }
@@ -380,19 +383,21 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     /** request: { title, pageUrl, videoKey, destination, candidate: { url, kind, frameUrl, evidence, witness, maxHeight, variant, tabId, documentId }, details } */
     enqueue: (request) => during(async () => {
       const candidate = request?.candidate;
-      if (!candidate || typeof candidate.url !== 'string' || !['file', 'hls', 'dash'].includes(candidate.kind) || typeof request.destination?.backend !== 'string') throw new Error('Invalid download request');
-      const key = jobKey({ pageUrl: request.pageUrl, videoKey: request.videoKey, planKey: `${candidate.variant ?? ''}${candidate.audioOnly === true ? ':audio' : ''}`, destination: request.destination });
+      if (!candidate || typeof candidate.url !== 'string' || !['file', 'hls', 'dash'].includes(candidate.kind) || !backends.includes(request.destination?.backend)) throw new Error('Invalid download request');
+      // Where to save is reduced to what is meant: one of the known kinds, a cleaned subfolder or a reference, never a path.
+      const destination = ['downloads', 'directory'].includes(request.destination.backend) ? normalizeDestination(request.destination) : { ...request.destination };
+      const key = jobKey({ pageUrl: request.pageUrl, videoKey: request.videoKey, planKey: `${candidate.variant ?? ''}${candidate.audioOnly === true ? ':audio' : ''}`, destination });
       const existing = findDuplicate(jobs.list(), key);
       if (existing) return { job: existing, existing: true };
       const id = newId();
       const at = now();
       // The title is fixed now; the page may rename itself later.
       const title = sanitizeTitle(request.title);
-      const sameFolder = (job) => job.destination.backend === request.destination.backend && (job.destination.folder ?? '') === (request.destination.folder ?? '');
+      const sameFolder = (job) => job.destination.backend === destination.backend && (job.destination.folder ?? '') === (destination.folder ?? '') && (job.destination.ref ?? '') === (destination.ref ?? '');
       const taken = new Set(jobs.list().filter((job) => !['completed', 'canceled'].includes(job.state) && sameFolder(job) && job.fileName).map((job) => job.fileName));
       const container = candidate.audioOnly === true ? 'm4a' : candidate.kind === 'file' ? containerOf(candidate.url) : 'mp4';
       const name = reserveName(fileName(title, container, { date: new Date(at).toISOString().slice(0, 10), id: id.slice(0, 8) }), taken);
-      const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination: request.destination, createdAt: at, candidate, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name };
+      const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination, createdAt: at, candidate, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name };
       await jobs.put(job);
       return { job, existing: false };
     }),

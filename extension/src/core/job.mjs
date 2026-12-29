@@ -78,7 +78,7 @@ export const acceptsWrite = (job, epoch) => ACTIVE_STATES.includes(job.state) &&
 // What makes two requests "the same download": the page without its fragment, the
 // video within it, the chosen rendition and where it will be saved.
 export function jobKey({ pageUrl, videoKey, planKey, destination }) {
-  return JSON.stringify([String(pageUrl).split('#')[0], videoKey, planKey, destination.backend, destination.folder ?? '']);
+  return JSON.stringify([String(pageUrl).split('#')[0], videoKey, planKey, destination.backend, destination.folder ?? destination.ref ?? '']);
 }
 
 export function findDuplicate(jobs, key) {

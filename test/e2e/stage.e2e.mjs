@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launchExtension } from './helpers/extension.mjs';
+import { BENCH, launchExtension } from './helpers/extension.mjs';
 
 const MIB = 1024 * 1024;
 const unitBytes = (unit, size) => { const bytes = Buffer.alloc(size); for (let i = 0; i < size; i += 1) bytes[i] = (unit * 131 + i * 7) & 255; return bytes; };
@@ -38,7 +38,7 @@ const pageTools = () => {
     },
   };
 };
-const openApp = async (ext) => { const app = await ext.open('app.html'); await app.evaluate(pageTools); return app; };
+const openApp = async (ext) => { const app = await ext.open(BENCH); await app.evaluate(pageTools); return app; };
 
 test('G-stage: parts written and checkpointed survive closing the page; what was unfinished, cut or lost is found and removed', async (t) => {
   const ext = await launchExtension();

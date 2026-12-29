@@ -11,8 +11,8 @@ is not installed-browser evidence; only the records below are.
 | **G-stage** | OPFS staging, checkpoints and reconciliation after the downloads page closes (was G03) | **pass** (below) |
 | **G-mux** | In-browser container conversion at 2 GB+ without re-encoding | **pass** (below) |
 | G-transcode | Re-encoding with the browser's own encoders | unrun; not required for release |
-| G-dir | Native directory picker from an extension page, retained access, recovery (was G05) | unrun |
-| G-big | Both destinations actually save 2 GB+ (was G04/G06) | Downloads backend measured inside G-mux; chosen directory unrun |
+| **G-dir** | Native directory picker from an extension page, retained access, recovery (was G05) | **needs-user-interaction**: measured up to the browser's permission question; the save into a real folder is on the owner's manual list (below) |
+| G-big | Both destinations actually save 2 GB+ (was G04/G06) | Downloads backend measured inside G-mux with the gate's own code; the product backends are due in 6.1; chosen directory needs the owner (see G-dir) |
 
 Allowed results: unrun, pass, fail, or needs-user-interaction. A failed gate needs a
 decision record and a tested alternative, or an explicitly incomplete capability.
@@ -247,3 +247,42 @@ ffprobe and a full decode, plus the five stream shapes of the test fixtures
 (`test/e2e/assemble.e2e.mjs`). **Not yet measured in the product path:** 2 GB and above,
 and peak memory. That run is task 6.1; until then the 2 GB result stands for the
 library and the approach, not for this code.
+
+## G-dir — needs-user-interaction, 2026-12-29
+
+Question: can an extension page let the user choose a folder, keep access to it, save
+a finished file there, and recover when access is gone? Measured in Playwright's
+Chromium 161 on macOS arm64 by `test/e2e/destinations.e2e.mjs` and
+`test/e2e/download.e2e.mjs`; the permission questions cannot be pressed by automation,
+so the result is not a pass.
+
+Measured:
+
+- `showDirectoryPicker` and `showSaveFilePicker` exist on the extension's page. The
+  picker window itself was not opened: nothing in automation can operate it.
+- A real folder of the machine handed to the page by a drop (CDP
+  `Input.dispatchDragEvent`) arrives as a `FileSystemDirectoryHandle` with read access
+  `granted` and write access `prompt`.
+- `requestPermission({ mode: 'readwrite' })` after a click shows a question that stays
+  open; a write attempted meanwhile does not proceed. Playwright's `grantPermissions`,
+  CDP `Browser.grantPermissions` and `Browser.setPermission` know no file-system write
+  permission, and `navigator.permissions.query` rejects the name.
+- The handle is stored in IndexedDB and is the same entry when read back. After a full
+  browser restart it is still there by name, with read and write both `prompt`.
+- Product behaviour at that boundary: a job bound for the folder waits with
+  `permission: folder`, keeps its downloaded parts, writes nothing to the folder and
+  saves nothing to Downloads instead; the same after the restart; with the folder
+  forgotten it waits with `target: folder-forgotten`. No path is stored anywhere, only
+  a reference and the folder's own name.
+- The writing code itself (pieces of 4 MiB, size check after close, next free name,
+  nothing left after a stop) was run in Chromium against the origin-private file
+  system: 9 MiB written with the same SHA-256. This shows the calls behave as written;
+  it is not a save into a chosen folder.
+
+Not measured, on the owner's manual list (待站長確認): choosing a folder in the picker;
+answering the write question and a file arriving in the folder; "Allow access" after a
+restart; a folder renamed, removed or on an unplugged drive.
+
+Decision: the default destination is Chrome's Downloads (measured end to end, files
+read back from disk). The chosen folder is offered, and stays an explicitly unverified
+capability until the manual list is run. It never falls back to Downloads on its own.

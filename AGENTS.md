@@ -3,8 +3,9 @@
 ## Current phase
 
 This repository contains an extension under construction: a tested pure core, a
-loadable MV3 shell, capability-gate evidence, and reference experiments. It does not
-download anything yet; the status ledger says what exists.
+loadable MV3 extension, capability-gate evidence, and reference experiments. It
+downloads synthetic fixtures in automated Chromium tests; it is unreleased and not
+verified by hand. The status ledger says what exists.
 Start with `docs/plans/2026-11-17-project-foundation.md` and `docs/roadmap.md`.
 For video work, read `docs/specs/video-download-experience.md` and map changes to
 `docs/testing/video-download-acceptance.md` before implementation.

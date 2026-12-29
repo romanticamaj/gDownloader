@@ -85,3 +85,9 @@ test('an interrupted job returns to the queue at the phase it had reached; only 
   assert.equal(run(back, 'start').epoch, 2);
   for (const idle of [createJob(seed), run(createJob(seed), 'pause'), run(createJob(seed), 'cancel')]) assert.throws(() => transition(idle, { type: 'interrupted' }, 3000), /Cannot interrupted/);
 });
+
+test('the same video saved to two different chosen folders is two downloads', () => {
+  const base = { pageUrl: 'https://a.example/watch', videoKey: 'v1', planKey: '' };
+  assert.notEqual(jobKey({ ...base, destination: { backend: 'directory', ref: 'dir-1' } }), jobKey({ ...base, destination: { backend: 'directory', ref: 'dir-2' } }));
+  assert.equal(jobKey({ ...base, destination: { backend: 'directory', ref: 'dir-1' } }), jobKey({ ...base, destination: { backend: 'directory', ref: 'dir-1' } }));
+});

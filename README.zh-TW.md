@@ -20,7 +20,7 @@
 
 | 位置 | 責任 | 目前狀態 |
 |---|---|---|
-| `extension` | 未封裝的 Chrome 擴充功能，直接載入、沒有建置步驟 | 進行中，尚不能下載 |
+| `extension` | 未封裝的 Chrome 擴充功能，直接載入、沒有建置步驟 | 進行中；自動化測試中已能下載並存檔，尚未人工驗證、未發佈 |
 | `extension/src/core` | 純邏輯：清單、下載計畫、身分比對、命名、工作狀態與排程 | 已有測試 |
 | `extension/src/app` | 面向瀏覽器的模組，瀏覽器物件一律由外部注入 | 進行中 |
 | `test` | 單元測試、瀏覽器測試與能力關卡 | 進行中 |
@@ -41,7 +41,7 @@ npm run test:e2e
 python3 scripts/check_repository.py
 ```
 
-這些檢查涵蓋核心邏輯、封裝檢查與可載入的擴充功能外殼；擴充功能目前還不能下載。進度見[進度表](docs/implementation/status.md)。瀏覽器測試需要先執行 `npx playwright install chromium`。[CI](.github/workflows/ci.yml) 會在 Linux/macOS、Node.js 22/24 執行單元與封裝檢查，在 Linux 執行瀏覽器測試，並檢查文件連結。
+這些檢查涵蓋核心邏輯、封裝檢查，以及未封裝的擴充功能在 Chromium 中下載本機合成素材並存檔；這不代表已發佈，權限詢問與自選資料夾存檔尚待人工確認。進度見[進度表](docs/implementation/status.md)。瀏覽器測試需要先執行 `npx playwright install chromium`。[CI](.github/workflows/ci.yml) 會在 Linux/macOS、Node.js 22/24 執行單元與封裝檢查，在 Linux 執行瀏覽器測試，並檢查文件連結。
 
 ## Agent harness
 

@@ -38,7 +38,7 @@ docs/                            Plans, decisions, research and contributor guid
 .github/                         Issue and pull-request templates
 ```
 
-The extension is under construction: it loads and has a tested core, but it does not download anything yet. Progress and evidence are in the [status ledger](docs/implementation/status.md); the design is in [docs/plans](docs/plans/2026-12-26-extension-design.md).
+The extension is under construction and unreleased. In automated tests with Playwright's Chromium it now finds a video on a test page, downloads it, converts it to MP4 and saves it to Downloads; it has not been run by hand on real sites, and the browser's permission prompts and the chosen-folder save are unverified. Progress and evidence are in the [status ledger](docs/implementation/status.md); the design is in [docs/plans](docs/plans/2026-12-26-extension-design.md).
 
 ## Get started
 
@@ -54,7 +54,7 @@ npm run test:e2e
 python3 scripts/check_repository.py
 ```
 
-These cover the core logic, the package check and a loadable extension shell; the extension does not download anything yet. See the [status ledger](docs/implementation/status.md).
+These cover the core logic, the package check, and the unpacked extension downloading synthetic local fixtures in Chromium; nothing here is a release. See the [status ledger](docs/implementation/status.md).
 
 The [CI workflow](.github/workflows/ci.yml) runs the unit and package checks on Linux/macOS with Node.js 22/24, the browser tests on Linux, and the repository-documentation check. The extension has no build step.
 

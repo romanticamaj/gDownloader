@@ -3,6 +3,8 @@
 // video, where the toolbar panel cannot be shown) the tab is named in the address.
 import { panelVideos } from '../core/panel-model.mjs';
 import { describeOption } from './describe.mjs';
+import { loadDestination } from './destination-prefs.mjs';
+import { downloadRequest, sendToEngine } from './enqueue.mjs';
 import { loadPrefs, resolveMode } from './prefs.mjs';
 import { pageFetch } from './page-fetch.mjs';
 import { pinningFetch } from './pin.mjs';
@@ -46,6 +48,7 @@ const looks = new Map(); // what was learned about a source, by video, address a
 const choices = new Map(); // the source chosen for a video that had several
 const variants = new Map(); // the quality chosen for a video
 const names = new Map(); // a file name the user typed
+const queued = new Set(); // videos handed to the downloads page from this panel
 let looking = 0;
 let looked = false; // the tab has been examined at least once
 
@@ -56,13 +59,13 @@ function render() {
   const date = new Date().toISOString().slice(0, 10);
   const entries = videos.map((video) => { const option = sourceOf(video); return { video, choice: choices.get(video.key), described: option ? looks.get(lookKey(video, option))?.result ?? null : null }; });
   const list = panelVideos(entries, { date, available }).map((item) => ({ ...item, fileName: item.fileName && names.has(item.id) ? names.get(item.id) : item.fileName,
-    focus: !!focus && item.id.startsWith(`${focus}:`) }));
+    focus: !!focus && item.id.startsWith(`${focus}:`), queued: queued.has(item.id) }));
   // Drawing replaces the list; keep the place of whoever was typing or tabbing through it.
   const active = document.activeElement;
   const where = active?.closest?.('.video')?.dataset.id;
   const field = active?.dataset?.field;
   const caret = field === 'name' ? [active.selectionStart, active.selectionEnd] : null;
-  renderPanel(document, { locale: prefs.locale, mode, host, restricted: !host, watching, videos: list, canQueue: false, settled: looked && looking === 0 }, act);
+  renderPanel(document, { locale: prefs.locale, mode, host, restricted: !host, watching, videos: list, canQueue: true, settled: looked && looking === 0 }, act);
   const card = where ? [...document.querySelectorAll('.video')].find((node) => node.dataset.id === where) : null;
   const again = card && field ? [...card.querySelectorAll('[data-field]')].find((node) => node.dataset.field === field) : null;
   if (again) { again.focus(); if (caret) again.setSelectionRange(...caret); }
@@ -111,6 +114,21 @@ async function refresh() {
   await lookAtAll();
 }
 
+// The video as the panel shows it now — its source, quality and name — goes to the engine on the downloads page.
+async function download(detail) {
+  const video = videos.find((item) => item.key === detail.id);
+  const option = video ? sourceOf(video) : null;
+  const described = option ? looks.get(lookKey(video, option))?.result : null;
+  if (!described || described.unsupported || queued.has(detail.id)) return;
+  queued.add(detail.id);
+  render();
+  const destination = await loadDestination(chrome.storage.local);
+  const answer = await sendToEngine(chrome, { type: 'job-enqueue', request: downloadRequest({ tab, video, option, described, fileName: detail.fileName, destination }) });
+  if (!answer.ok) { queued.delete(detail.id); render(); return; }
+  // Saving through Chrome needs its permission. Asked last: the question closes the toolbar panel, and by now the download is already in the queue.
+  if (destination.backend === 'downloads' && !(await chrome.permissions.contains({ permissions: ['downloads'] }).catch(() => true))) chrome.permissions.request({ permissions: ['downloads'] }).catch(() => {});
+}
+
 function act(action, detail) {
   if (action === 'open-app') chrome.runtime.sendMessage({ type: 'open-app' });
   // Chrome closes the toolbar panel while it asks; the worker starts the page scripts once the answer is yes.
@@ -122,6 +140,7 @@ function act(action, detail) {
       if (result.removed) location.reload(); else chrome.runtime.sendMessage({ type: 'open-app', route: 'settings' });
     }, () => {});
   }
+  else if (action === 'download') download(detail);
   else if (action === 'rename') names.set(detail.id, detail.fileName);
   else if (action === 'choose-variant') { variants.set(detail.id, detail.variant); names.delete(detail.id); lookAtAll(); }
   else if (action === 'choose-source') {

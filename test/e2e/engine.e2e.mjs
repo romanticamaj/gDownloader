@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startSite } from '../helpers/mock-site.mjs';
-import { MOCK_HOSTS, eventually, launchExtension, patched } from './helpers/extension.mjs';
+import { BENCH, MOCK_HOSTS, eventually, launchExtension, patched } from './helpers/extension.mjs';
 
 const sha = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
 const pattern = (size, seed) => { const bytes = Buffer.alloc(size); for (let i = 0; i < size; i += 1) bytes[i] = (i * 31 + seed * 7) & 255; return bytes; };
@@ -36,7 +36,7 @@ const boot = (app, limits = {}) => app.evaluate(async (given) => {
     const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', whole))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     return { sha: digest, bytes: whole.byteLength };
   };
-  const engine = createEngine({ jobs, root, limits: given, assemble,
+  const engine = createEngine({ jobs, root, backends: ['test'], limits: given, assemble,
     deliver: async ({ job, artifact }) => ({ backend: 'test', name: job.fileName, ...artifact }),
     contextsFor: (job) => [{ name: 'extension', fetch: pinningFetch((url, init) => fetch(url, init), Request), pin: canPin(Request) ? 'option' : 'none' },
       ...(job.candidate.tabId ? [{ name: 'page', fetch: pageFetch(chrome, { tabId: job.candidate.tabId, documentId: job.candidate.documentId }), pin: 'browser' }] : [])] });
@@ -50,7 +50,7 @@ async function world({ profile, hosts = MOCK_HOSTS, args = [] } = {}) {
   site.page('watch', '<h1>Watch</h1>');
   const copy = patched({ hosts });
   let ext = await launchExtension({ hosts, profile, dir: copy, args });
-  let app = await ext.open('app.html');
+  let app = await ext.open(BENCH);
   const self = {
     dir, site, get ext() { return ext; }, get app() { return app; },
     enqueue: (tag, url, candidate = {}) => app.evaluate(async ([t, u, c]) => (await window.gd.engine.enqueue({ title: `Video ${t}`, pageUrl: c.frameUrl, videoKey: t, destination: { backend: 'test' },
@@ -60,8 +60,8 @@ async function world({ profile, hosts = MOCK_HOSTS, args = [] } = {}) {
     until: async (tag, check, ms = 30000) => { const job = await eventually(() => self.job(tag), (found) => found && check(found), ms); assert.ok(check(job), `${tag}: ${job?.state} ${job?.reason ?? ''} ${job?.detail ?? ''}`); return job; },
     command: (id, type) => app.evaluate(([i, t]) => window.gd.engine.command(i, t), [id, type]),
     progress: (id) => app.evaluate((i) => window.gd.engine.progress(i), id),
-    async reopen() { await app.close(); app = await ext.open('app.html'); },
-    async relaunch() { await ext.close(); ext = await launchExtension({ hosts, profile, dir: copy, args }); app = await ext.open('app.html'); },
+    async reopen() { await app.close(); app = await ext.open(BENCH); },
+    async relaunch() { await ext.close(); ext = await launchExtension({ hosts, profile, dir: copy, args }); app = await ext.open(BENCH); },
     parts: (name) => site.requestsFor(new RegExp(`^/m/${name}/seg-`)).filter((entry) => entry.method === 'GET'),
     async close() { await ext.close(); await site.close(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(copy, { recursive: true, force: true }); },
   };

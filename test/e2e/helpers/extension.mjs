@@ -10,34 +10,48 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const extensionDir = path.join(repoRoot, 'extension');
 
 /** Host patterns for the mock site's two origins. */
+// An extension page that runs no engine of its own. Tests that build an engine, write staged files or take the
+// engine's lock by hand work here: on the downloads page they would be competing with the real engine.
+export const BENCH = 'panel.html';
 export const MOCK_HOSTS = ['http://127.0.0.1/*', 'http://localhost/*'];
 
 // Chrome's permission prompt is browser UI that automation cannot press. To test what
 // the extension does once a site is allowed, `hosts` loads a copy whose manifest already
 // holds those host permissions. The prompt itself is on the owner's manual checklist.
 // `without` drops install-time permissions from the copy, to measure what the browser does when one is absent.
-export function patched({ hosts, without }) {
+export function patched({ hosts, without, add }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-ext-'));
   fs.cpSync(extensionDir, dir, { recursive: true });
   const file = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (hosts) manifest.host_permissions = hosts;
   if (without) manifest.permissions = manifest.permissions.filter((name) => !without.includes(name));
+  // `add` grants optional permissions up front: their prompt, like the one for sites, cannot be pressed by automation.
+  if (add) manifest.permissions = [...new Set([...manifest.permissions, ...add])];
   fs.writeFileSync(file, JSON.stringify(manifest, null, 2));
   return dir;
 }
 
 // `dir` loads an already prepared copy: the extension's id comes from its path, so a test that restarts the
 // browser and expects to find its storage again must load the same directory both times.
-export async function launchExtension({ profile, downloadsPath, hosts, without, dir, args = [] } = {}) {
+// `saveTo` makes Chrome itself name and place downloads, in that folder, as it does for a user. (Playwright
+// otherwise has the browser save every download under a random name.) The folder is set as the profile's
+// own download folder before the first start, so nothing lands in this machine's Downloads.
+export async function launchExtension({ profile, downloadsPath, hosts, without, dir, saveTo, args = [] } = {}) {
   const ownsProfile = !profile;
   const userDataDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-profile-'));
+  const preferences = path.join(userDataDir, 'Default/Preferences');
+  if (saveTo && !fs.existsSync(preferences)) {
+    fs.mkdirSync(path.dirname(preferences), { recursive: true });
+    fs.writeFileSync(preferences, JSON.stringify({ download: { default_directory: saveTo, prompt_for_download: false } }));
+  }
   const copied = !dir && Boolean(hosts || without);
   const loaded = dir ?? (copied ? patched({ hosts, without }) : extensionDir);
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium', headless: !process.env.GD_HEADED, acceptDownloads: true, downloadsPath,
     args: [`--disable-extensions-except=${loaded}`, `--load-extension=${loaded}`, ...args],
   });
+  if (saveTo) await (await context.browser().newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'default' });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const id = new URL(worker.url()).host;
   // The worker target exists before its module has finished registering listeners. A page opened

@@ -26,13 +26,20 @@ function failureText(job, t) {
   return hasString(`fail.${job.reason}`) ? t(`fail.${job.reason}`, { detail: job.detail ?? '' }) : t('state.failed');
 }
 
+// What a waiting job says and offers: the words for exactly what is missing when there are some, else those for its kind.
+function waitText(job, suffix, t) {
+  const exact = `wait.${job.reason}.${job.detail}${suffix}`;
+  return typeof job.detail === 'string' && /^[a-z-]+$/.test(job.detail) && hasString(exact) ? t(exact) : t(`wait.${job.reason}${suffix}`);
+}
+
 function actionsFor(job, t, act) {
   const b = (label, action, kind = 'quiet') => button(t(label), { kind, action, on: () => act(action, { id: job.id }) });
   switch (job.state) {
     case 'paused': return [b('action.resume', 'resume', ''), b('action.cancel', 'cancel')];
     case 'waiting': return [b('action.cancel', 'cancel')];
     case 'failed': return [job.reason === 'unsupported' ? null : RESTART.includes(job.reason) ? b('action.restart', 'restart', '') : b('action.retry', 'retry', ''), b('action.remove', 'remove')];
-    case 'completed': return [b('action.reveal', 'reveal', ''), b('action.openPage', 'open-page'), b('action.remove', 'remove')];
+    // Chrome can show a file it saved itself; a folder the user chose is only known here by name.
+    case 'completed': return [job.receipt?.backend === 'downloads' ? b('action.reveal', 'reveal', '') : null, b('action.openPage', 'open-page'), b('action.remove', 'remove')];
     case 'canceled': return [b('action.remove', 'remove')];
     default: return [b('action.pause', 'pause'), b('action.cancel', 'cancel')];
   }
@@ -45,8 +52,8 @@ function jobRow(job, progress, t, act, locale) {
   const done = FINISHED.includes(job.state);
   const note = job.state === 'waiting'
     ? h('div', { class: 'job-note', data: { tone: 'attention' } },
-        h('p', {}, t(`wait.${job.reason}`), job.reason === 'source' ? h('small', {}, t('wait.source.help')) : null),
-        button(t(`wait.${job.reason}.action`), { kind: 'primary', action: 'resolve-wait', on: () => act('resolve-wait', { id: job.id, reason: job.reason }) }))
+        h('p', {}, waitText(job, '', t), job.reason === 'source' ? h('small', {}, t('wait.source.help')) : null),
+        button(waitText(job, '.action', t), { kind: 'primary', action: 'resolve-wait', on: () => act('resolve-wait', { id: job.id, reason: job.reason }) }))
     : job.state === 'failed' ? h('div', { class: 'job-note', data: { tone: 'bad' } }, h('p', {}, failureText(job, t))) : null;
   return h('li', { class: 'job', data: { state: job.state, id: job.id } },
     h('h3', { class: 'job-title' }, job.title),
@@ -87,16 +94,28 @@ function settingsView(model, t, act) {
   const s = model.settings ?? {};
   const off = !s.editable;
   const set = (key) => (event) => act('set', { key, value: event.target.type === 'checkbox' ? event.target.checked : event.target.value });
-  const radio = (value, label) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'destination', value, checked: s.destination === value, disabled: off, on: { change: set('destination') } }), h('span', {}, label));
+  const fixed = !s.destinationEditable;
+  const radio = (value, label) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'destination', value, checked: s.destination === value, disabled: fixed, on: { change: set('destination') } }), h('span', {}, label));
+  // A folder dropped on this group is taken like one chosen in the picker.
+  const drop = { dragover: (event) => event.preventDefault(), drop: (event) => {
+    event.preventDefault();
+    const item = [...(event.dataTransfer?.items ?? [])].find((entry) => entry.kind === 'file');
+    item?.getAsFileSystemHandle?.().then((handle) => act('drop-folder', { handle }), () => {});
+  } };
   return [
     h('div', { class: 'view-head' }, h('h2', {}, t('settings.title'))),
     h('div', { class: 'settings' },
-      h('fieldset', { class: 'group' }, h('legend', {}, t('settings.destination')),
+      h('fieldset', { class: 'group', data: { drop: fixed ? null : 'folder' }, on: fixed ? {} : drop }, h('legend', {}, t('settings.destination')),
         radio('downloads', t('settings.destination.downloads')),
-        h('label', { class: 'field' }, h('span', {}, t('settings.destination.subfolder')), h('input', { class: 'input', type: 'text', value: s.subfolder ?? '', disabled: off, on: { change: set('subfolder') } })),
+        h('label', { class: 'field' }, h('span', {}, t('settings.destination.subfolder')), h('input', { class: 'input', type: 'text', value: s.subfolder ?? '', disabled: fixed, spellcheck: false, data: { field: 'subfolder' }, on: { change: set('subfolder') } })),
+        s.destinationNote ? h('p', { class: 'video-note', role: 'status', data: { tone: 'attention', note: 'destination' } }, t('settings.destination.badSubfolder')) : null,
         radio('folder', t('settings.destination.folder')),
-        h('div', { class: 'inline' }, button(t('settings.destination.choose'), { action: 'choose-folder', disabled: off, on: () => act('choose-folder', {}) }),
-          h('span', { class: 'path' }, s.folderLabel ?? t('settings.destination.none')))),
+        h('div', { class: 'inline' }, button(t('settings.destination.choose'), { action: 'choose-folder', disabled: fixed, on: () => act('choose-folder', {}) }),
+          h('span', { class: 'path', data: { folder: 'name' } }, s.folderLabel ?? t('settings.destination.none'))),
+        s.folderLabel && s.folderAccess !== 'granted'
+          ? h('div', { class: 'inline' }, button(t('settings.destination.allow'), { action: 'grant-folder', on: () => act('grant-folder', {}) }), h('span', { class: 'path' }, t('settings.destination.needsAccess')))
+          : null,
+        fixed ? null : h('p', { class: 'path' }, t('settings.destination.drop'))),
       h('div', { class: 'group' },
         h('label', { class: 'field' }, h('span', {}, t('settings.quality')),
           h('select', { class: 'select', disabled: off, on: { change: set('maxHeight') } },

@@ -45,7 +45,7 @@ async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirecto
   let clock = 1000;
   let n = 0;
   const engine = createEngine({
-    jobs, root, limits, canReach,
+    jobs, root, limits, canReach, backends: ['test'],
     contextsFor: contexts ?? (() => [{ name: 'extension', fetch: net.fetch }]),
     assemble, deliver: async ({ job, artifact }) => ({ backend: 'test', name: job.fileName, bytes: artifact.bytes, sha: artifact.sha }),
     now: () => (clock += 1), newId: () => `job${n += 1}`,
@@ -461,4 +461,48 @@ test('a download asked for as sound only is named as an audio file', async () =>
   assert.equal(job.fileName, 'Video j1.m4a');
   gate.release();
   await w.engine.settled();
+});
+
+test('a save that fails makes the job wait for what is missing — permission, room, or the place itself — and trying again fetches nothing', async () => {
+  const failure = (kind, detail) => Object.assign(new Error(kind), { destination: true, kind, detail });
+  const steps = [failure('permission', 'folder'), failure('quota', 'disk'), failure('target', 'unavailable'), null];
+  const seen = [];
+  const area = fakeStorageArea();
+  const root = fakeDirectory();
+  const net = fakeNet();
+  const jobs = await openJobStore(area);
+  const engine = createEngine({ jobs, root, contextsFor: () => [{ name: 'extension', fetch: net.fetch }], assemble: concatenate, now: () => Date.now(), newId: () => 'job1', backends: ['test'],
+    deliver: async ({ job, artifact, stage }) => { seen.push(typeof stage?.getNote); const next = steps.shift(); if (next) throw next; return { backend: 'test', name: job.fileName, bytes: artifact.bytes, sha: artifact.sha }; } });
+  const media = hls(net, 'j1', 3);
+  await engine.start();
+  await engine.enqueue(request('j1', media.url));
+  const outcomes = [];
+  for (let round = 0; round < 4; round += 1) {
+    await engine.settled();
+    const job = jobs.get('job1');
+    outcomes.push([job.state, job.reason, job.detail]);
+    if (job.state === 'waiting') await engine.command('job1', 'retry');
+  }
+  assert.deepEqual(outcomes, [['waiting', 'permission', 'folder'], ['waiting', 'quota', 'disk'], ['waiting', 'target', 'unavailable'], ['completed', null, null]]);
+  assert.deepEqual(seen, ['function', 'function', 'function', 'function'], 'the save is given the stage, to note its attempt');
+  assert.equal(net.count(/seg-\d/), 3, 'each part was fetched once in all');
+  assert.equal(jobs.get('job1').receipt.sha, media.expected);
+});
+
+test('a download request names one of the two destinations, cleaned; a path or an unknown kind is refused', async () => {
+  const area = fakeStorageArea();
+  const jobs = await openJobStore(area);
+  const net = fakeNet();
+  const engine = createEngine({ jobs, root: fakeDirectory(), contextsFor: () => [{ name: 'extension', fetch: net.fetch }], assemble: concatenate, deliver: async () => { throw new Error('unused'); } });
+  const media = hls(net, 'j1', 1);
+  const gate = net.gate(/./);
+  await engine.start();
+  const asked = (destination) => engine.enqueue({ ...request('j1', media.url), destination });
+  await assert.rejects(() => asked({ backend: 'downloads', folder: '../../etc' }), /Invalid/);
+  await assert.rejects(() => asked({ backend: 'opfs' }), /Invalid/);
+  await assert.rejects(() => asked({ backend: 'directory' }), /Invalid/);
+  const { job } = await asked({ backend: 'downloads', folder: ' Videos\\Talks ', path: '/Users/someone' });
+  assert.deepEqual(job.destination, { backend: 'downloads', folder: 'Videos/Talks' });
+  gate.release();
+  engine.stop();
 });

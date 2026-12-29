@@ -78,7 +78,7 @@ test('the panel lists the videos of a page with their facts, choices, measured s
     const media = () => t.site.requests.filter((entry) => /\.ts$/.test(entry.path));
     assert.deepEqual(media().map((entry) => [entry.range, entry.bytes]), [['bytes=0-0', 1], ['bytes=0-0', 1], ['bytes=0-0', 1]], 'three one-byte looks, no media downloaded');
     assert.ok(media().every((entry) => entry.referer === null), 'the extension\'s own requests carry no referrer, which tells them from the page\'s');
-    assert.equal(await a.getByRole('button', { name: 'Download' }).isDisabled(), true, 'downloading is not built yet, so the button does not pretend');
+    assert.equal(await a.getByRole('button', { name: 'Download' }).isEnabled(), true, 'a video that has been looked at can be downloaded (the whole way is in download.e2e.mjs)');
 
     await a.locator('select').selectOption('90');
     await panel.locator('.video[data-state="ready"] .facts:has-text("160×90")').waitFor();
