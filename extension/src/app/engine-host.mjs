@@ -14,8 +14,8 @@ import { createSourceWatch } from './source-watch.mjs';
 const LOCK = 'gdl-engine';
 const SOURCE_LOOK_MS = 5000;
 
-/** root: the extension's private file system. spawn(): starts the conversion worker. onHost(): this page now runs the engine. */
-export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Request, spawn, onProgress = () => {}, onHost = () => {} }) {
+/** root: the extension's private file system. spawn(): starts the conversion worker. estimate(): the browser's storage estimate. onHost(): this page now runs the engine. */
+export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Request, spawn, estimate = null, onProgress = () => {}, onHost = () => {} }) {
   const jobs = await openJobStore(chrome.storage.local);
   const handles = openHandleStore(indexedDB);
   const request = pinningFetch(fetch, Request);
@@ -25,6 +25,8 @@ export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Reques
   const engine = createEngine({
     jobs, root, onProgress,
     refresh: (job) => sources.find(job),
+    // Room left in the extension's private storage, as the browser estimates it.
+    space: estimate ? async () => { const found = await estimate(); return Number.isFinite(found?.quota) && Number.isFinite(found?.usage) ? Math.max(0, found.quota - found.usage) : null; } : null,
     assemble: createAssembler({ spawn }),
     deliver: createDeliver({ downloads: downloadsBackend({ chrome }), directory: directoryBackend({ handles }) }),
     canReach: (url) => chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] }).catch(() => false),

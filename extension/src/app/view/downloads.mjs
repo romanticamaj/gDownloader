@@ -1,7 +1,8 @@
 // The downloads page: queue, history, settings and Doctor. Rendering is a pure
 // function of the model; user actions leave through one `on(action, detail)` callback.
 import { formatBytes, formatDuration, formatRate } from '../../core/format.mjs';
-import { LOCALES, hasString, translator } from '../strings.mjs';
+import { explain, sentence } from '../../core/outcome.mjs';
+import { LOCALES, translator } from '../strings.mjs';
 import { applyChrome, h, mount } from './dom.mjs';
 import { button, facts, fractionOf, rail, status, toneOf } from './parts.mjs';
 
@@ -9,7 +10,6 @@ const ROUTES = ['queue', 'history', 'settings', 'doctor'];
 const FINISHED = ['completed', 'canceled'];
 const BUSY = ['resolving', 'downloading', 'assembling', 'exporting'];
 const DOCTOR_CHECKS = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'];
-const RESTART = ['content-changed', 'layout-changed', 'no-range'];
 
 // The size estimated before the download was asked for, for as long as the true total is not known.
 function sizeText(job, done, t) {
@@ -37,27 +37,14 @@ function progressText(job, progress, t) {
   ].filter(Boolean);
 }
 
-function failureText(job, t) {
-  if (job.reason === 'unsupported') return t('fail.unsupported', { reason: hasString(`reason.${job.detail}`) ? t(`reason.${job.detail}`) : String(job.detail ?? '') });
-  const exact = `fail.${job.reason}.${job.detail}`;
-  if (typeof job.detail === 'string' && /^[a-z-]+$/.test(job.detail) && hasString(exact)) return t(exact);
-  return hasString(`fail.${job.reason}`) ? t(`fail.${job.reason}`, { detail: job.detail ?? '' }) : t('state.failed');
-}
-
-// What a waiting job says and offers: the words for exactly what is missing when there are some, else those for its kind.
-function waitText(job, suffix, t) {
-  const exact = `wait.${job.reason}.${job.detail}${suffix}`;
-  return typeof job.detail === 'string' && /^[a-z-]+$/.test(job.detail) && hasString(exact) ? t(exact) : t(`wait.${job.reason}${suffix}`);
-}
-
 function actionsFor(job, t, act) {
   const b = (label, action, kind = 'quiet') => button(t(label), { kind, action, on: () => act(action, { id: job.id }) });
   const move = (label, action, atEnd) => button(t(label), { kind: 'quiet', action, disabled: atEnd !== false, on: () => act(action, { id: job.id }) });
   switch (job.state) {
     case 'paused': return [b('action.resume', 'resume', ''), b('action.cancel', 'cancel')];
-    // Another video where this one was: the saved parts stay, and starting over from the page as it is now is the user's choice.
-    case 'waiting': return [job.reason === 'source' && job.detail === 'not-same-video' ? b('action.restart', 'restart') : null, b('action.cancel', 'cancel')];
-    case 'failed': return [job.reason === 'unsupported' ? null : RESTART.includes(job.reason) ? b('action.restart', 'restart', '') : b('action.retry', 'retry', ''), b('action.remove', 'remove')];
+    // Why it stopped decides what is offered (core/outcome.mjs): starting over only where the saved parts cannot be continued.
+    case 'waiting': return [explain(job).restart ? b('action.restart', 'restart') : null, b('action.cancel', 'cancel')];
+    case 'failed': { const { again } = explain(job); return [again === 'restart' ? b('action.restart', 'restart', '') : again === 'retry' ? b('action.retry', 'retry', '') : null, b('action.remove', 'remove')]; }
     // Chrome can show a file it saved itself, while it is still there; a folder the user chose is only known here by name.
     case 'completed': return [job.receipt?.backend === 'downloads' && job.file !== 'missing' ? b('action.reveal', 'reveal', '') : null, b('action.openPage', 'open-page'), b('action.remove', 'remove')];
     // A place in the line can be traded with a neighbour.
@@ -81,7 +68,7 @@ const progressSpans = (job, progress, t) => progressText(job, progress, t).map((
 export function announceText(job, locale) {
   const t = translator(locale);
   const container = String(job.details?.container?.value ?? 'mp4').toUpperCase();
-  const why = job.state === 'waiting' ? waitText(job, '', t) : job.state === 'failed' ? failureText(job, t) : null;
+  const why = sentence(explain(job), t);
   return `${job.title}: ${t(`state.${job.state}`, { container })}${why ? `. ${why}` : ''}`;
 }
 
@@ -100,11 +87,10 @@ export function patchProgress(doc, job, progress, locale) {
 function jobRow(job, progress, t, act, locale) {
   const container = String(job.details?.container?.value ?? 'mp4').toUpperCase();
   const done = FINISHED.includes(job.state);
-  const note = job.state === 'waiting'
-    ? h('div', { class: 'job-note', data: { tone: 'attention' } },
-        h('p', {}, waitText(job, '', t), job.reason === 'source' && job.detail !== 'nothing-saved' ? h('small', {}, t('wait.source.help')) : null),
-        button(waitText(job, '.action', t), { kind: 'primary', action: 'resolve-wait', on: () => act('resolve-wait', { id: job.id, reason: job.reason }) }))
-    : job.state === 'failed' ? h('div', { class: 'job-note', data: { tone: 'bad' } }, h('p', {}, failureText(job, t))) : null;
+  const why = explain(job);
+  const note = why ? h('div', { class: 'job-note', data: { tone: why.tone } },
+    h('p', {}, sentence(why, t), why.help ? h('small', {}, t(why.help)) : null),
+    why.action ? button(t(why.action), { kind: 'primary', action: 'resolve-wait', on: () => act('resolve-wait', { id: job.id, reason: job.reason }) }) : null) : null;
   const gone = job.state === 'completed' && job.file === 'missing';
   let host = null;
   try { host = /^https?:$/.test(new URL(job.pageUrl).protocol) ? new URL(job.pageUrl).host : null; } catch { /* no usable address */ }

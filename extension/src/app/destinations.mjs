@@ -87,7 +87,21 @@ function classify(error, signal) {
 /** handles: { get(ref) -> FileSystemDirectoryHandle | null } (handle-store.mjs). */
 const PIECE_BYTES = 4 * 1024 * 1024;
 
-export function directoryBackend({ handles, now = () => Date.now(), pieceBytes = PIECE_BYTES }) {
+const REMOVE_TRIES = 5;
+const REMOVE_WAIT_MS = 120;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function directoryBackend({ handles, now = () => Date.now(), pieceBytes = PIECE_BYTES, sleep = pause }) {
+  // Right after a write is abandoned the browser can still hold the file for a moment and refuse to remove it
+  // (measured in Chromium). That is waited out a few times, so no empty file stays under the final name.
+  const removeLeft = async (dir, name) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try { await dir.removeEntry(name); return; } catch (error) {
+        if (error?.name !== 'NoModificationAllowedError' || attempt >= REMOVE_TRIES) return;
+        await sleep(REMOVE_WAIT_MS * attempt);
+      }
+    }
+  };
   const sizeOf = async (dir, name) => {
     try { return (await (await dir.getFileHandle(name)).getFile()).size; } catch (error) { if (error?.name === 'NotFoundError') return null; throw error; }
   };
@@ -135,7 +149,7 @@ export function directoryBackend({ handles, now = () => Date.now(), pieceBytes =
         if ((await file.getFile()).size !== artifact.bytes) throw destinationError('target', 'size-mismatch');
         return receipt(name);
       } catch (error) {
-        if (created) await dir.removeEntry(created).catch(() => {});
+        if (created) await removeLeft(dir, created);
         throw classify(error, signal);
       }
     },

@@ -206,3 +206,35 @@ test('the save goes to the destination the job names, the receipt carries how th
   const lying = createDeliver({ downloads: { deliver: async () => ({ backend: 'downloads', name: 'Talk.mp4', bytes: 5000 }) }, directory: null });
   assert.deepEqual(await lying({ job: job(DOWNLOADS), artifact: artifact(), stage: null }).catch((error) => [error.kind, error.detail]), ['target', 'no-receipt']);
 });
+
+test('chosen folder: when the browser still holds the stopped file for a moment, removing it is tried again; a file that cannot be removed is said, not hidden', async () => {
+  // Measured in Chromium (one run in several dozen): right after a write is abandoned, removing the file can be
+  // refused because the abandoned writer has not let go yet. The refusal was swallowed and an empty file stayed.
+  const held = (refusals) => {
+    const dir = folder();
+    const remove = dir.removeEntry.bind(dir);
+    let left = refusals;
+    dir.attempts = 0;
+    dir.removeEntry = async (...args) => { dir.attempts += 1; if (left > 0) { left -= 1; throw new DOMException('still in use', 'NoModificationAllowedError'); } return remove(...args); };
+    return dir;
+  };
+  const waits = [];
+  const stop = async (dir) => {
+    const control = new AbortController();
+    dir.state.onWrite = async () => { control.abort(); };
+    return directoryBackend({ handles: handlesOf({ 'dir-1': dir }), pieceBytes: 65536, sleep: async (ms) => { waits.push(ms); } })
+      .deliver({ job: job({ backend: 'directory', ref: 'dir-1' }), artifact: artifact(300000), stage: null, signal: control.signal }).catch((error) => [error.kind, error.detail ?? null]);
+  };
+  const brief = held(2);
+  assert.deepEqual(await stop(brief), ['aborted', null]);
+  assert.deepEqual([brief.names(), brief.attempts, waits.length], [[], 3, 2], 'removed on the third try, with a pause before each new try');
+  const stuck = held(Infinity);
+  assert.deepEqual(await stop(stuck), ['aborted', null], 'the reason the save stopped is still the one reported');
+  assert.ok(stuck.attempts >= 3 && stuck.attempts <= 8, `tried a bounded number of times: ${stuck.attempts}`);
+  // Another kind of refusal is not waited on.
+  const gone = folder();
+  gone.attempts = 0;
+  gone.removeEntry = async () => { gone.attempts += 1; throw new DOMException('gone', 'NotFoundError'); };
+  await stop(gone);
+  assert.equal(gone.attempts, 1);
+});

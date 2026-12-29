@@ -46,7 +46,7 @@ current progress.
 | 4.3 locales, themes, accessibility | **done** | 4.2, 2.3 | See evidence below |
 | 4.4 Doctor | **done** | 3.5 | See evidence below |
 | 5.1 source expiry and guided refresh | **done** | 3.3, 2.2 | See evidence below |
-| 5.2 failure classes, quota | pending | 3.3 | None |
+| 5.2 failure classes, quota | **done** | 3.3 | See evidence below |
 | 5.3 resume after tab close and restart | pending | 3.3 | None |
 | 5.4 message validation and boundaries | pending | 2.3, 3.3 | None |
 | 6.1 large-file and memory measurement | pending | 3.5 | None |
@@ -319,6 +319,25 @@ never hide pending native/large-file tests behind a green aggregate status.
   - This also applies to an ordinary resume from the job's own address: two kept parts are fetched again instead of one. Five older assertions that counted one proof were updated to two (three in the engine tests, one each in the progress and engine browser tests); between those updates two browser rounds each had that one expected failure.
   - Still a limit: two videos identical in both the earliest and the latest saved part, and different in between or afterwards, would not be told apart. Comparing every saved part would cost a second download.
 - Next ready: 5.2 failure classes and wording, quota and a full disk.
+
+### 5.2 Failure classes and wording; quota and a full disk — 2026-12-29
+
+- Requirements / tests: LEASE-03, DEST-02, SAVE-01; E14, E17.
+- Paths: `extension/src/core/outcome.mjs` (one catalogue: for every way of stopping, the sentence, its note, the one button and what it does, and whether trying again or starting over is offered), `view/downloads.mjs` and `app-main.mjs` (both now follow the catalogue), `strings.mjs`, `engine.mjs` (room check before the first part; "out of room while converting" named), `engine-host.mjs`, `destinations.mjs`; tests `test/core/outcome.test.mjs`, `test/app/outcome-words.test.mjs`, `test/app/engine.test.mjs`, `test/app/destinations.test.mjs`, `test/e2e/design.e2e.mjs`, `test/e2e/space.e2e.mjs`; gallery state `queue-stopped` with four screenshots.
+- RED: catalogue 4 against a stub; words 3 of 4 (19 sentences missing, five no longer shown by anything; the fourth test checks the catalogue alone and passed); the row test in the browser (the page threw on a sentence that no longer exists, then compared rows); engine 3 (compared values; one test's own fault setup was wrong and was corrected); destinations 1. GREEN: `npm test` 380 pass, none skipped; `npm run check:ext` PASS (88 files); `python3 scripts/check_repository.py` PASS; `npm run test:e2e` 68 pass twice in a row (Chromium 161, macOS arm64).
+- What is delivered:
+  - 48 outcomes, each with words in both languages; a test fails when an outcome has no sentence and when a sentence about stopping is shown by nothing. Before this, a refused address, parts cleared by the browser, an internal fault and several server answers showed only "Failed", and a source whose content had changed said the link had expired.
+  - Trying again is offered only where it can help, starting over only where the saved parts cannot be continued, neither where the result would be the same (protected, refused address, a format that cannot be converted). The button of a waiting row does what its words say; "Choose the folder" now opens settings instead of trying again.
+  - A reason that is not in the tables never becomes part of a key; text from outside is shown as text (checked with markup in the browser).
+  - A file whose size the server states is compared with the room the browser reports before the first part is asked for, counting what is already saved; unknown size, unknown room or a failing estimate do not hold a download back.
+- Measured in Chromium:
+  - The real extension with its storage estimate lowered through the debugging protocol: a 419 kB file is not started (under 4 kB asked of the server), the row says why, and after the limit is lifted "Try again" downloads it byte for byte.
+  - Chromium does not enforce a quota on an extension holding `unlimitedStorage` (a 1 MB write past a 300 kB limit succeeded), so a refused write was measured on a copy without that permission: a 324-part stream stops part of the way with "no room left for the next part", the row counts the parts on disk, and after the limit is lifted it completes fetching only the missing parts and two as proof; 649 s, decodes cleanly.
+  - A full disk for real: an 8 MB disk image mounted as the Downloads folder with about 150 kB free. The save is refused, the job waits with `quota/disk`, no receipt, nothing under the file's name; after room is made "Try again" saves the same parts without one request to the server; every frame present, decodes cleanly. macOS only (needs `hdiutil`); skipped elsewhere, so not covered on Linux CI.
+  - These last two passed at their first run: they measure behaviour built in 3.2 and 3.5.
+- Found on the way: one browser round failed in the folder-writing test with an empty `Stopped.mp4` left behind. Right after a write is abandoned Chromium can refuse to remove the file, and that refusal was swallowed. Removal is now tried up to five times with pauses. If it is still refused, an empty file stays under the name; a later attempt for the same job replaces it.
+- Limits: the room check uses the browser's estimate for the extension's storage, not the disk of the Downloads folder, and does not apply to streams (their size is not stated). The full-disk case was measured for Downloads only; a chosen folder on a full disk is covered by the unit test with a fake and needs the real picker (owner's list). 429 with Retry-After and the finite retry policy are from 3.2; only the sentence for a server that keeps refusing is new. During this task two test runs stalled at browser start or page load (30 s and 180 s timeouts) and passed when run again; nothing in the product was involved as far as could be seen.
+- Next ready: 5.3 resuming after the browser restarts or the page is closed.
 
 ## Reference experiments
 

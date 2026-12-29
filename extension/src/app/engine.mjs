@@ -8,6 +8,7 @@
 //   deliver      ({ job, artifact, signal }) => receipt            (task 3.5)
 //   canReach     (url) => whether the extension has access to that address's origin
 //   refresh      (job) => the job's source as its page shows it now: a candidate, several, or null. Optional.
+//   space        () => bytes of room left for staged parts, or null when not known. Optional.
 //
 // A job that is started again always resolves its source afresh; finished parts are
 // reused only when the layout is the same and a freshly fetched part equals the staged
@@ -48,7 +49,7 @@ function containerOf(url) {
 }
 
 export function createEngine({ jobs, root, contextsFor, assemble, deliver, canReach = async () => true, now = () => Date.now(), sleep = defaultSleep,
-  newId = defaultId, limits: given = {}, onProgress = () => {}, backends = ['downloads', 'directory'], refresh = null }) {
+  newId = defaultId, limits: given = {}, onProgress = () => {}, backends = ['downloads', 'directory'], refresh = null, space = null }) {
   const limits = { ...LIMITS, rangeBytes: MAX_RANGE_BYTES, maxSourceAsks: 2, leaseMarginMs: 60000, ...given };
   const asks = new Map(); // how often a job's page was asked for a fresh source since someone last acted on it
   const runs = new Map();
@@ -137,7 +138,8 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     if (error?.assembly && error.kind !== 'quota' && error.kind !== 'stage-lost') return { type: 'fail', reason: 'assembly', detail: error.kind };
     switch (error?.kind) {
       case 'refused': return { type: 'fail', reason: 'not-allowed', detail: error.reason ?? null };
-      case 'quota': return { type: 'wait', reason: 'quota', detail: error.detail ?? null };
+      // Out of room: while converting it is said as such; elsewhere the detail is the backend's ('disk') or the room check's ('space').
+      case 'quota': return { type: 'wait', reason: 'quota', detail: error.assembly ? 'convert' : error.detail ?? null };
       case 'permission': return { type: 'wait', reason: 'permission', detail: error.origin ?? error.detail ?? null };
       // The destination could not take the file (destinations.mjs). The parts stay; nothing is saved elsewhere instead.
       case 'target': return { type: 'wait', reason: 'target', detail: error.detail ?? null };
@@ -337,6 +339,11 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     run.totalUnits = metas.reduce((sum, meta) => sum + meta.units.length, 0);
     run.totalBytes = metas.every((meta) => meta.total !== null) ? metas.reduce((sum, meta) => sum + meta.total, 0) : null;
     run.bytes = run.stage.bytes();
+    // A size the server stated is compared with the room there is before the first part is asked for; what is saved already counts.
+    if (space && run.totalBytes !== null) {
+      const free = await Promise.resolve().then(space).catch(() => null);
+      if (typeof free === 'number' && run.totalBytes - run.bytes > free) throw problem('quota', { detail: 'space' });
+    }
     let offset = 0;
     run.offsets = metas.map((meta) => { const at = offset; offset += meta.units.length; return at; });
     run.onDisk = new Array(run.totalUnits).fill(false);

@@ -90,6 +90,37 @@ test('the queue says each state in a glyph and a word, and the rail maps what is
   } finally { await ext.close(); }
 });
 
+test('a stopped row says its own sentence and offers only what can help (5.2)', async () => {
+  const ext = await launchExtension();
+  try {
+    const page = await ext.open('app.html');
+    const { explain, sentence } = await import('../../extension/src/core/outcome.mjs');
+    const { translator } = await import('../../extension/src/app/strings.mjs');
+    for (const locale of ['en', 'zh-TW']) {
+      const t = translator(locale);
+      for (const state of ['queue-stopped', 'queue-source']) {
+        await render(page, 'app', { ...SURFACES.app[state], mode: 'light', locale });
+        const rows = await page.locator('.job').evaluateAll((items) => items.map((row) => ({ id: row.dataset.id, note: row.querySelector('.job-note p')?.firstChild?.textContent ?? null, tone: row.querySelector('.job-note')?.dataset.tone ?? null,
+          help: row.querySelector('.job-note small')?.textContent ?? null, primary: row.querySelector('.job-note button')?.textContent ?? null,
+          actions: [...row.querySelectorAll('.job-actions button')].map((button) => button.dataset.action) })));
+        assert.equal(rows.length, SURFACES.app[state].jobs.length);
+        for (const job of SURFACES.app[state].jobs) {
+          const why = explain(job);
+          const row = rows.find((item) => item.id === job.id);
+          const label = `${locale} ${job.reason}/${job.detail}`;
+          assert.deepEqual([row.note, row.tone, row.help, row.primary], [sentence(why, t), why.tone, why.help ? t(why.help) : null, why.action ? t(why.action) : null], label);
+          const expected = job.state === 'waiting' ? [why.restart ? 'restart' : null, 'cancel'] : [why.again, 'remove'];
+          assert.deepEqual(row.actions, expected.filter(Boolean), label);
+        }
+      }
+    }
+    // Text that came from outside is shown as text.
+    await render(page, 'app', { route: 'queue', progress: {}, jobs: [{ ...SURFACES.app['queue-stopped'].jobs[8], detail: '<img src=x onerror=alert(1)>' }], mode: 'light', locale: 'en' });
+    assert.equal(await page.locator('.job-note img').count(), 0);
+    assert.match(await page.locator('.job-note p').textContent(), /<img src=x onerror=alert\(1\)>/);
+  } finally { await ext.close(); }
+});
+
 test('the panel offers a download only for what can be downloaded, in the chosen language', async () => {
   const ext = await launchExtension();
   try {

@@ -37,7 +37,7 @@ async function concatenate({ layout, stage }) {
   return { sha: hash.digest('hex'), bytes };
 }
 
-async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirectory(), net = fakeNet(), assemble = concatenate, contexts, canReach, onProgress, refresh } = {}) {
+async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirectory(), net = fakeNet(), assemble = concatenate, contexts, canReach, onProgress, refresh, space } = {}) {
   const jobs = await openJobStore(area);
   const delays = [];
   const history = {};
@@ -45,7 +45,7 @@ async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirecto
   let clock = 1000;
   let n = 0;
   const engine = createEngine({
-    jobs, root, limits, canReach, onProgress, refresh, backends: ['test'],
+    jobs, root, limits, canReach, onProgress, refresh, space, backends: ['test'],
     contextsFor: contexts ?? (() => [{ name: 'extension', fetch: net.fetch }]),
     assemble, deliver: async ({ job, artifact }) => ({ backend: 'test', name: job.fileName, bytes: artifact.bytes, sha: artifact.sha }),
     now: () => (clock += 1), newId: () => `job${n += 1}`,
@@ -445,7 +445,7 @@ test('a file that cannot be put together fails with the assembler\'s reason; no 
   w.net.clear();
   await w.engine.command(id, 'retry');
   await w.engine.settled();
-  assert.deepEqual([w.job(id).state, w.job(id).reason], ['waiting', 'quota']);
+  assert.deepEqual([w.job(id).state, w.job(id).reason, w.job(id).detail], ['waiting', 'quota', 'convert'], 'out of room while converting, said as such');
   mode = null;
   await w.engine.command(id, 'retry');
   await w.engine.settled();
@@ -853,4 +853,65 @@ test('two videos that open with the same parts are told apart by the latest save
   await w.engine.offer(id, fresh(right.url));
   await w.engine.settled();
   assert.deepEqual([w.job(id).state, w.job(id).receipt.sha], ['completed', old.expected]);
+});
+
+// --- room for the download (task 5.2; E17's "disk full" before it happens) ---
+
+test('a file known to be larger than the free room is not started: no part is fetched, and it goes on once there is room', async () => {
+  let free = 4000;
+  const w = await world({ limits: { rangeBytes: 1000 }, space: async () => free });
+  const data = pattern(10500, 3);
+  w.net.put('https://site.example/big/clip.mp4', data);
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('big', 'https://site.example/big/clip.mp4', { candidate: { kind: 'file' } }))).job.id;
+  await w.engine.settled();
+  assert.deepEqual(why(w, id), ['waiting', 'quota', 'space']);
+  assert.deepEqual(w.net.log.map((entry) => entry.range), ['bytes=0-0'], 'only the question of how large it is was asked');
+  assert.equal((await (await openStage(w.root, id)).reconcile()).kept, 0);
+  free = 50000;
+  await w.engine.command(id, 'retry');
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).receipt.sha], ['completed', sha(data)]);
+});
+
+test('room is judged on what is still missing, and only when the size is known: a stream of unknown size, an unknown amount of room, or a failing answer do not hold a download back', async () => {
+  let free = 20000;
+  let fails = false;
+  const w = await world({ limits: { rangeBytes: 1000 }, space: async () => { if (fails) throw new Error('no estimate'); return free; } });
+  const data = pattern(10500, 3);
+  w.net.put('https://site.example/part/clip.mp4', data);
+  let blocked = true;
+  w.net.fail(/\/part\/clip\.mp4$/, { status: 404, times: 9999, when: (entry) => blocked && Number(/bytes=(\d+)/.exec(entry.range ?? '')?.[1] ?? 0) >= 6000 });
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('part', 'https://site.example/part/clip.mp4', { candidate: { kind: 'file' } }))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).reason], ['waiting', 'source']);
+  blocked = false;
+  const kept = (await (await openStage(w.root, id)).reconcile()).kept;
+  assert.ok(kept >= 5, `six thousand bytes are saved: ${kept} parts`);
+  // 4,500 bytes are missing. 3,000 free is not enough; 5,000 is, although the whole file is 10,500.
+  free = 3000;
+  await w.engine.command(id, 'retry');
+  await w.engine.settled();
+  assert.deepEqual(why(w, id), ['waiting', 'quota', 'space']);
+  free = 5000;
+  await w.engine.command(id, 'retry');
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).receipt.sha], ['completed', sha(data)]);
+
+  free = 10;
+  const stream = hls(w.net, 'unknown-size', 3);
+  const live = (await w.engine.enqueue(request('unknown-size', stream.url))).job.id;
+  await w.engine.settled();
+  assert.equal(w.state(live), 'completed', 'a size nobody stated is not compared with anything');
+  free = null;
+  w.net.put('https://site.example/n1/clip.mp4', data);
+  const unknown = (await w.engine.enqueue(request('n1', 'https://site.example/n1/clip.mp4', { candidate: { kind: 'file' } }))).job.id;
+  await w.engine.settled();
+  assert.equal(w.state(unknown), 'completed');
+  fails = true;
+  w.net.put('https://site.example/n2/clip.mp4', data);
+  const failing = (await w.engine.enqueue(request('n2', 'https://site.example/n2/clip.mp4', { candidate: { kind: 'file' } }))).job.id;
+  await w.engine.settled();
+  assert.equal(w.state(failing), 'completed');
 });

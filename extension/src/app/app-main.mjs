@@ -1,4 +1,5 @@
 // Entry point of the downloads page: the engine, the queue and the settings.
+import { explain } from '../core/outcome.mjs';
 import { samePage } from '../core/reattach.mjs';
 import { cleanFolder, receiptLabel } from '../core/destination.mjs';
 import { loadDestination, saveDestination } from './destination-prefs.mjs';
@@ -21,7 +22,7 @@ const state = { jobs: [], progress: {}, settings: { editable: false, sites: [], 
 
 const root = await navigator.storage.getDirectory();
 const spawn = () => new Worker('/src/app/assemble-worker.mjs', { type: 'module' });
-const host = await hostEngine({ chrome, root, indexedDB, locks: navigator.locks, fetch: (...args) => fetch(...args), Request, spawn });
+const host = await hostEngine({ chrome, root, indexedDB, locks: navigator.locks, fetch: (...args) => fetch(...args), Request, spawn, estimate: () => navigator.storage.estimate() });
 // The Doctor looks at this browser through the same pieces a download uses, the conversion worker included.
 const doctor = createDoctor({ root, chrome, estimate: () => navigator.storage.estimate(), handles: host.handles, jobs: host.jobs, assemble: createAssembler({ spawn }),
   browser: browserFacts(globalThis, chrome.runtime.getManifest()), now: () => performance.now() });
@@ -158,18 +159,20 @@ async function grantFolder(ref) {
 const isWeb = (url) => typeof url === 'string' && /^https?:\/\//i.test(url);
 
 // What a waiting job's button does: get what is missing, then let the job try again.
+// The button of a waiting row. What it does is decided with its words, in core/outcome.mjs.
 async function resolveWait(id) {
   const job = host.jobs.get(id);
   if (!job || job.state !== 'waiting') return;
   const retry = () => host.command(id, 'retry').catch(() => {});
-  if (job.reason === 'permission' && job.detail === 'folder') { await grantFolder(job.destination.ref); if (!host.isHost()) await retry(); return; }
-  if (job.reason === 'permission') {
-    const wanted = job.detail === 'downloads' ? { permissions: ['downloads'] } : { origins: [`${job.detail}/*`] };
+  const { does } = explain(job);
+  if (does === 'allow-folder') { await grantFolder(job.destination.ref); if (!host.isHost()) await retry(); return; }
+  if (does === 'allow-downloads' || does === 'allow-site') {
+    const wanted = does === 'allow-downloads' ? { permissions: ['downloads'] } : { origins: [`${job.detail}/*`] };
     if (await chrome.permissions.request(wanted).catch(() => false)) await retry();
     return;
   }
-  if (job.reason === 'target' && job.detail === 'folder-forgotten') { location.hash = 'settings'; return; }
-  if (job.reason === 'source' && isWeb(job.pageUrl)) {
+  if (does === 'settings') { location.hash = 'settings'; return; }
+  if (does === 'reopen' && isWeb(job.pageUrl)) {
     // The page as it is open now, brought forward; a new tab only when it is not open any more.
     const open = (await chrome.tabs.query({}).catch(() => [])).find((tab) => samePage(tab.url, job.pageUrl));
     if (!open) { await chrome.tabs.create({ url: job.pageUrl }); return; }

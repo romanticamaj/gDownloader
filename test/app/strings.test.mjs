@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { explain } from '../../extension/src/core/outcome.mjs';
 import { LOCALES, STRINGS, translator } from '../../extension/src/app/strings.mjs';
 
 test('every locale defines the same keys with the same placeholders', () => {
@@ -34,7 +35,9 @@ test('every refusal reason and every job state has words in both languages', () 
     for (const locale of LOCALES) assert.ok(STRINGS[locale][`state.${state}`], `${locale} state.${state}`);
   }
   for (const wait of ['source', 'permission', 'target', 'quota', 'network']) {
-    for (const locale of LOCALES) assert.ok(STRINGS[locale][`wait.${wait}`] && STRINGS[locale][`wait.${wait}.action`], `${locale} wait.${wait}`);
+    // Which button a waiting row gets is decided in core/outcome.mjs; "Try again" is one sentence shared by the kinds that only need that.
+    const action = explain({ state: 'waiting', reason: wait }).action;
+    for (const locale of LOCALES) assert.ok(STRINGS[locale][`wait.${wait}`] && STRINGS[locale][action], `${locale} wait.${wait}`);
   }
 });
 
