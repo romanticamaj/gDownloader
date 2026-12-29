@@ -60,7 +60,7 @@ async function world() {
       await panel.close();
       const [{ id }] = await self.jobs();
       const got = () => site.requestsFor(/seg-\d+\.ts$/).filter((entry) => entry.status === 200).length;
-      assert.ok(await eventually(got, (count) => count >= 2, 20000) >= 2, 'some parts arrived');
+      assert.ok(await eventually(got, (count) => count >= 3, 20000) >= 3, 'some parts arrived');
       const old = media.token;
       media.rotate();
       const job = await eventually(async () => (await self.jobs())[0], (found) => found.state === 'waiting' || found.state === 'completed', 30000);
@@ -101,7 +101,7 @@ test('the link expires mid-download: the row says so and offers the page; once t
     assert.ok(done.candidate.url.includes(media.token) && !done.candidate.url.includes(old), 'the job now names the new address');
     const parts = w.site.requestsFor(/seg-\d+\.ts$/);
     assert.ok(parts.every((entry) => entry.status === 200 && entry.path.includes(media.token)), 'nothing more was asked of the dead address');
-    assert.ok(parts.length <= 6 - savedBefore + 2 && parts.length < 6, `only what was missing, and at most two saved parts once more as proof: ${parts.length} requests with ${savedBefore} saved before`);
+    assert.ok(parts.length <= 6 - savedBefore + 2 && parts.length < 6, `only what was missing, and the latest and earliest saved part once more as proof: ${parts.length} requests with ${savedBefore} saved before`);
     const file = path.join(w.saved, done.receipt.name);
     const made = probe(file);
     assert.deepEqual([made.video.packets, decodeErrors(file)], [w.fx.reference.video.packets, 0], 'the file is whole');

@@ -112,7 +112,8 @@ test('a running download says how far it is, how fast, and about how long is lef
     const done = await eventually(stored, (job) => job?.state === 'completed', 90000);
     assert.equal(done.state, 'completed', JSON.stringify([done.state, done.reason, done.detail]));
     const fetched = w.site.requestsFor(/\/long\/seg-\d+\.ts/).length;
-    assert.ok(fetched <= 324 - paused.parts[0] + 1, `after resuming, ${fetched} parts were fetched for ${324 - paused.parts[0]} missing`);
+    // Two kept parts are fetched once more, the latest and the earliest, to prove the source is still the same video.
+    assert.ok(fetched <= 324 - paused.parts[0] + 2, `after resuming, ${fetched} parts were fetched for ${324 - paused.parts[0]} missing`);
     const file = path.join(w.saved, done.receipt.name);
     assert.equal(fs.statSync(file).size, done.receipt.bytes);
     const made = probe(file);

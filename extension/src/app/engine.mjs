@@ -14,7 +14,7 @@
 // one. When that cannot be shown the job waits with the work kept, and says why.
 import { cleanEstimate } from '../core/progress.mjs';
 import { MAX_RANGE_BYTES } from '../core/constants.mjs';
-import { planKey, probeUnits, resumeDecision } from '../core/identity.mjs';
+import { hasMedia, planKey, probeUnits, resumeDecision } from '../core/identity.mjs';
 import { normalizeDestination } from '../core/destination.mjs';
 import { createLease, dispatchDecision } from '../core/lease.mjs';
 import { ACTIVE_STATES, acceptsWrite, createJob, findDuplicate, jobKey, transition } from '../core/job.mjs';
@@ -244,6 +244,12 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     if (decision.action !== 'resume') throw problem('identity', { detail: decision.reason });
   }
 
+  // Is any media of this job on disk, going by the layout noted when its parts were laid out?
+  async function savedMedia(run) {
+    const layout = await run.stage.getNote('layout');
+    return hasMedia(layout?.tracks?.map((track) => Boolean(track.init)) ?? null, run.stage.committed());
+  }
+
   const leaseFor = (candidate, at, epoch) => createLease({ observedAt: at, expiresAt: candidate.expiresAt, authority: candidate.expiryAuthority, epoch,
     provider: refresh && Number.isInteger(candidate.tabId) && typeof candidate.documentId === 'string' ? 'page' : null });
 
@@ -288,7 +294,8 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     if (job.offers) await amend(run.id, (found) => (found.offers ? { ...found, offers: null } : null));
     // A source can stand in for the job's own only if saved bytes can prove it is the same video. A layout alone
     // proves nothing (another video cut the same way has it too), and neither does where it sits on the page.
-    const provable = !fresh && Object.values(committed).some((units) => units.length > 0);
+    // An init segment is not media: videos encoded alike share it byte for byte.
+    const provable = !fresh && (await savedMedia(run));
     if (offers.length && !provable) throw problem('identity', { detail: 'nothing-saved' });
     if (!offers.length) {
       // A stated deadline is judged now, not when the download was added.
@@ -455,7 +462,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
         await run.stage?.checkpoint().catch(() => {});
         const waiting = event ? await apply(run.id, event, mine).catch(() => null) : null;
         // Stopped because the source refused: where a page can be asked for the source as it is now, ask, and go on if it has one.
-        const saved = Object.values(run.stage?.committed() ?? {}).some((units) => units.length > 0);
+        const saved = run.stage ? await savedMedia(run).catch(() => false) : false;
         if (saved && waiting?.state === 'waiting' && waiting.reason === 'source' && ['http', 'source-expired', 'source-gone'].includes(error?.kind)) {
           const offers = await ask(waiting);
           if (offers.length) await takeOffers(run.id, offers).catch(() => {});

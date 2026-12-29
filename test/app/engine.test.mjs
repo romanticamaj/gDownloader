@@ -144,8 +144,8 @@ test('pausing one job stops its requests and leaves the other running; resuming 
   assert.equal(w.job(first).receipt.sha, a.expected);
   assert.equal(w.job(first).epoch, 2);
   const again = (i) => w.net.count(new RegExp(`/j1/seg-${i}\\.ts$`));
-  assert.equal(again(0), 1, 'one finished part is fetched again, only to prove the source is still the same video');
-  for (const i of [1, 2, 3]) assert.equal(again(i), 0, `part ${i} was not fetched again`);
+  // Two finished parts are fetched again, only to prove the source is still the same video: the latest and the earliest.
+  assert.deepEqual([0, 1, 2, 3].map(again), [1, 0, 0, 1]);
   for (const i of [4, 5, 6, 7, 8, 9]) assert.equal(again(i), 1, `part ${i} was fetched`);
 });
 
@@ -193,8 +193,9 @@ test('when the page running the downloads is closed and opened again, the job co
   const fetched = new Set(net.log.filter((entry) => /seg-\d+\.ts$/.test(entry.url)).map((entry) => Number(/seg-(\d+)/.exec(entry.url)[1])));
   // 34 parts were finished; a checkpoint is written every 16, so 32 of them are known to be good and two are fetched again.
   const again = Array.from({ length: 33 }, (_, i) => i + 1).filter((i) => fetched.has(i));
-  assert.equal(again.length, 2, `parts fetched again: ${again}`);
-  assert.equal(net.count(/seg-0\.ts$/), 1, 'the identity check');
+  // The identity check adds the latest part known to be good, and the earliest.
+  assert.equal(again.length, 3, `parts fetched again: ${again}`);
+  assert.equal(net.count(/seg-0\.ts$/), 1, 'the earliest part, for the identity check');
   for (let i = 34; i < 40; i += 1) assert.equal(fetched.has(i), true, `part ${i}`);
 });
 
@@ -264,7 +265,7 @@ test('failures are handled by kind: a busy server is retried with growing waits,
   await w.engine.command(missing.id, 'retry');
   await w.engine.settled();
   assert.equal(w.job(missing.id).state, 'completed');
-  assert.deepEqual(w.net.log.filter((entry) => /seg-\d/.test(entry.url)).map((entry) => /seg-(\d)/.exec(entry.url)[1]).sort(), ['0', '3']);
+  assert.deepEqual(w.net.log.filter((entry) => /seg-\d/.test(entry.url)).map((entry) => /seg-(\d)/.exec(entry.url)[1]).sort(), ['0', '2', '3'], 'the missing part, and the earliest and latest kept part as proof');
 });
 
 test('a part cut off mid-body is fetched again, and a body still arriving when the job is paused cannot land in the next run', async () => {
@@ -618,7 +619,7 @@ for (const [where, oldTag, newTag, newHost] of [
     assert.equal(w.net.log.filter((entry) => entry.url.startsWith(old.base)).length, 0, 'the dead address is not asked again');
     let again = 0;
     for (let i = 0; i < 8; i += 1) again += from(now.base, i);
-    assert.equal(again, 8 - kept + 1, 'the missing parts, and one kept part fetched once more to prove it is the same video');
+    assert.equal(again, 8 - kept + 2, 'the missing parts, and the latest and the earliest kept part fetched once more to prove it is the same video');
   });
 }
 
@@ -783,4 +784,73 @@ test('with nothing saved there is nothing to compare: no source is attached, not
   await w.engine.offer(early, fresh(back.url));
   await w.engine.settled();
   assert.deepEqual([why(w, early), w.job(early).candidate.url], [['waiting', 'source', 'nothing-saved'], gone.url]);
+});
+
+// A stream with an init segment: unit 0 is the init, shared by every video encoded the same way.
+function fmp4(net, tag, count, { seed = 1, initSeed = 500 } = {}) {
+  const base = `https://site.example/${tag}/`;
+  const init = pattern(700, initSeed);
+  const parts = Array.from({ length: count }, (_, i) => pattern(2500 + i, seed + i));
+  net.put(`${base}index.m3u8`, `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI="init.mp4"\n${parts.map((_, i) => `#EXTINF:4,\nseg-${i}.m4s\n`).join('')}#EXT-X-ENDLIST\n`);
+  net.put(`${base}init.mp4`, init);
+  parts.forEach((bytes, i) => net.put(`${base}seg-${i}.m4s`, bytes));
+  return { url: `${base}index.m3u8`, base, expected: sha(Buffer.concat([init, ...parts])) };
+}
+
+test('an init segment shared by two videos proves nothing: with only the init saved no source is attached, and with media saved the media decides', async () => {
+  const w = await world();
+  const old = fmp4(w.net, 'f/sig1', 6);
+  const twin = fmp4(w.net, 'f/sig2', 6, { seed: 90 }); // the same init and layout, other pictures
+  const same = fmp4(w.net, 'f/sig3', 6);
+  for (let n = 0; n < 20; n += 1) w.net.fail(/\/f\/sig1\/seg-\d\.m4s$/, { status: 403 });
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('f', old.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual(why(w, id), ['waiting', 'source', 'access-denied']);
+  const stage = await openStage(w.root, id);
+  await stage.reconcile();
+  assert.deepEqual(stage.committed(), { 0: [0] }, 'only the init segment is on disk');
+  w.net.clear();
+  await w.engine.offer(id, fresh(twin.url));
+  await w.engine.settled();
+  assert.deepEqual([why(w, id), w.net.log.length, w.job(id).candidate.url], [['waiting', 'source', 'nothing-saved'], 0, old.url]);
+
+  // The same pair with some media saved: the twin is refused on its media, the real one continues.
+  const half = fmp4(w.net, 'g/sig1', 6);
+  const other = fmp4(w.net, 'g/sig2', 6, { seed: 90 });
+  const right = fmp4(w.net, 'g/sig3', 6);
+  for (let n = 0; n < 20; n += 1) w.net.fail(/\/g\/sig1\/seg-[3-5]\.m4s$/, { status: 403 });
+  const second = (await w.engine.enqueue(request('g', half.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual(why(w, second), ['waiting', 'source', 'access-denied']);
+  await w.engine.offer(second, fresh(other.url));
+  await w.engine.settled();
+  assert.deepEqual([why(w, second), w.job(second).candidate.url], [['waiting', 'source', 'not-same-video'], half.url]);
+  w.net.clear();
+  await w.engine.offer(second, fresh(right.url));
+  await w.engine.settled();
+  assert.deepEqual([w.job(second).state, w.job(second).receipt.sha], ['completed', half.expected]);
+  assert.equal(w.net.count(/\/g\/sig3\/init\.mp4$/), 0, 'the init is neither proof nor missing, so it is not fetched again');
+  assert.ok(same.url);
+});
+
+test('two videos that open with the same parts are told apart by the latest saved part', async () => {
+  const w = await world();
+  const old = hls(w.net, 'i/sig1', 8);
+  // Another video with the same first two parts (a shared opening) and other parts after it.
+  const series = hls(w.net, 'i/sig2', 8, { seed: 200 });
+  for (const n of [0, 1]) w.net.put(`${series.base}seg-${n}.ts`, pattern(2500 + n, 1 + n));
+  const right = hls(w.net, 'i/sig3', 8);
+  for (let n = 0; n < 20; n += 1) w.net.fail(/\/i\/sig1\/seg-[4-7]\.ts$/, { status: 403 });
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('i', old.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual(why(w, id), ['waiting', 'source', 'access-denied']);
+  assert.ok((await (await openStage(w.root, id)).reconcile()).kept >= 3);
+  await w.engine.offer(id, fresh(series.url));
+  await w.engine.settled();
+  assert.deepEqual([why(w, id), w.job(id).candidate.url], [['waiting', 'source', 'not-same-video'], old.url]);
+  await w.engine.offer(id, fresh(right.url));
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).receipt.sha], ['completed', old.expected]);
 });

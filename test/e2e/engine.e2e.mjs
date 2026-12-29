@@ -130,9 +130,9 @@ test('pause and resume, cancel, a dropped connection and a busy server: finished
     assert.equal((await w.until('c', (job) => !['queued', 'resolving', 'downloading', 'assembling', 'exporting'].includes(job.state), 60000)).receipt?.sha, c.expected, 'the cut and the refused part were fetched again');
     const after = counts(w.parts('a'));
     const twice = Object.entries(after).filter(([, n]) => n > 1).map(([name]) => name);
-    // One part proves identity; parts that were in flight at the pause (at most three) were let go and fetched afresh.
+    // Two parts prove identity (the earliest and the latest saved); parts that were in flight at the pause (at most three) were let go and fetched afresh.
     assert.ok(twice.includes('/m/a/seg-000.ts'));
-    assert.ok(twice.length <= 4, `fetched twice: ${twice}`);
+    assert.ok(twice.length <= 5, `fetched twice: ${twice}`);
     assert.ok(Object.values(after).every((n) => n <= 2));
     assert.ok(stagedAtPause >= 6);
     assert.deepEqual([(await w.job('b')).state, (await w.job('a')).epoch], ['canceled', 2]);

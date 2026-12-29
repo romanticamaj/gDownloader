@@ -38,13 +38,34 @@ export function planKey(plan) {
 }
 
 // Which committed units to fetch again for comparison: the first one of each track.
+const savedMedia = (track, done) => (done ?? []).filter((unit) => !(track?.init && unit === 0));
+
+/**
+ * Which saved parts to fetch again and compare. Media first, and the latest saved part before the earliest:
+ * two videos of a series open with the same seconds, and two videos encoded alike share a byte-identical
+ * init segment, so neither the first part nor the init tells them apart. An init is compared only when it
+ * is all a track has saved, so that a changed init is still noticed.
+ */
 export function probeUnits(plan, committed, { budget = 2 } = {}) {
-  const units = [];
-  plan.tracks.forEach((_, track) => {
-    const done = committed[track] || [];
-    if (done.length && units.length < budget) units.push({ track, unit: Math.min(...done) });
+  const latest = [];
+  const earliest = [];
+  const inits = [];
+  plan.tracks.forEach((item, track) => {
+    const media = savedMedia(item, committed[track]);
+    if (media.length) {
+      const high = Math.max(...media);
+      const low = Math.min(...media);
+      latest.push({ track, unit: high });
+      if (low !== high) earliest.push({ track, unit: low });
+    } else if ((committed[track] ?? []).length) inits.push({ track, unit: 0 });
   });
-  return units;
+  return [...latest, ...earliest, ...inits].slice(0, budget);
+}
+
+/** inits: for each track, whether its first unit is an init segment. Is any media saved? An init alone is not. */
+export function hasMedia(inits, committed) {
+  if (!Array.isArray(inits)) return false;
+  return inits.some((init, track) => savedMedia({ init }, committed?.[track]).length > 0);
 }
 
 export function resumeDecision({ storedKey, freshKey, committed, probes }) {
