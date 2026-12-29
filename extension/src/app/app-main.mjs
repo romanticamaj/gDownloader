@@ -1,7 +1,11 @@
 // Entry point of the downloads page: the engine, the queue and the settings.
 import { cleanFolder, receiptLabel } from '../core/destination.mjs';
 import { loadDestination, saveDestination } from './destination-prefs.mjs';
+import { createAssembler } from './assemble.mjs';
+import { browserFacts, createDoctor } from './doctor.mjs';
 import { hostEngine } from './engine-host.mjs';
+import { syncSiteScripts } from './site-scripts.mjs';
+import { translator } from './strings.mjs';
 import { fileState } from './receipt-check.mjs';
 import { loadPrefs, resolveMode, savePref } from './prefs.mjs';
 import { siteAccess, unwatchAllSites, unwatchSite, watchAllSites } from './site-access.mjs';
@@ -15,8 +19,22 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 const state = { jobs: [], progress: {}, settings: { editable: false, sites: [], allSites: false, sitesNote: null, destinationNote: null }, ...(await loadPrefs(chrome.storage.local, { uiLanguage: chrome.i18n.getUILanguage() })) };
 
 const root = await navigator.storage.getDirectory();
-const host = await hostEngine({ chrome, root, indexedDB, locks: navigator.locks,
-  fetch: (...args) => fetch(...args), Request, spawn: () => new Worker('/src/app/assemble-worker.mjs', { type: 'module' }) });
+const spawn = () => new Worker('/src/app/assemble-worker.mjs', { type: 'module' });
+const host = await hostEngine({ chrome, root, indexedDB, locks: navigator.locks, fetch: (...args) => fetch(...args), Request, spawn });
+// The Doctor looks at this browser through the same pieces a download uses, the conversion worker included.
+const doctor = createDoctor({ root, chrome, estimate: () => navigator.storage.estimate(), handles: host.handles, jobs: host.jobs, assemble: createAssembler({ spawn }),
+  browser: browserFacts(globalThis, chrome.runtime.getManifest()), now: () => performance.now() });
+state.doctor = { runnable: true, checks: null };
+async function runDoctor() {
+  if (!state.doctor.runnable) return;
+  state.doctor.runnable = false;
+  render();
+  const checks = await doctor.run((list) => { state.doctor.checks = list; render(); });
+  state.doctor = { runnable: true, checks };
+  render();
+  const attention = checks.filter((check) => check.result !== 'ok').length;
+  document.getElementById('announce').textContent = translator(state.locale)(attention ? 'doctor.summary.attention' : 'doctor.summary.ok', { n: attention });
+}
 // What the list adds to a stored job: where it will be saved, in words; and for a finished one, the place it was
 // saved and whether the file is still there.
 const files = new Map(); // job id -> 'present' | 'missing' | 'unknown'
@@ -168,6 +186,14 @@ function draw() {
     if (['pause', 'resume', 'retry', 'restart', 'cancel', 'remove', 'move-up', 'move-down'].includes(action)) await host.command(detail.id, action).catch(() => {});
     // Removing entries removes the record and any leftover parts; the saved files are not touched.
     if (action === 'clear-history') for (const job of host.jobs.list()) if (['completed', 'canceled'].includes(job.state)) await host.command(job.id, 'remove').catch(() => {});
+    if (action === 'run-doctor') await runDoctor();
+    if (action === 'doctor-action') {
+      // Putting right what a check found, then looking again.
+      const check = state.doctor.checks?.find((item) => item.id === detail.check);
+      if (detail.action === 'clean-leftovers' && check?.leftovers) await doctor.clean(check.leftovers);
+      if (detail.action === 'repair-sites') await syncSiteScripts(chrome);
+      await runDoctor();
+    }
     if (action === 'resolve-wait') await resolveWait(detail.id);
     if (action === 'reveal') { const receipt = host.jobs.get(detail.id)?.receipt; if (receipt?.backend === 'downloads') await chrome.downloads?.show(receipt.downloadId); }
     if (action === 'open-page') { const url = host.jobs.get(detail.id)?.pageUrl; if (isWeb(url)) await chrome.tabs.create({ url }); }

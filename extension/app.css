@@ -199,6 +199,7 @@ button, input, select { font: inherit; color: inherit; }
 .checks li:first-child { border-top: 0; }
 .checks p { grid-column: 1 / -1; color: var(--muted); max-width: 72ch; }
 .checks strong { font-weight: 500; }
+.checks .btn { grid-column: 1 / -1; justify-self: start; margin-top: var(--s2); }
 
 /* Toolbar panel */
 body.panel { width: 384px; min-height: 0; }

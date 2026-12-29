@@ -44,7 +44,7 @@ current progress.
 | 4.1 downloads page tables | **done** | 3.3, 1.4 | See evidence below |
 | 4.2 progress, details, controls | **done** | 4.1 | See evidence below |
 | 4.3 locales, themes, accessibility | **done** | 4.2, 2.3 | See evidence below |
-| 4.4 Doctor | pending | 3.5 | None |
+| 4.4 Doctor | **done** | 3.5 | See evidence below |
 | 5.1 source expiry and guided refresh | pending | 3.3, 2.2 | None |
 | 5.2 failure classes, quota | pending | 3.3 | None |
 | 5.3 resume after tab close and restart | pending | 3.3 | None |
@@ -281,6 +281,18 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Screenshots: every state of the downloads page and the panel now exists in all four combinations of theme and language (51 files), as R8 asks; the on-video button has its two states in one appearance.
 - Limits, on the owner's manual list: a screen reader pass by a person; real Windows high contrast (the emulation applies the media query but does not repaint with system colours); contrast is arithmetic on resolved colours, not a reading of pixels, and does not cover text over the page's video behind the on-video button; the panel was walked as a tab, not inside the toolbar popup.
 - Next ready: 4.4 Doctor.
+
+### 4.4 Doctor — 2026-12-29
+
+- Requirements / tests: §7 task 4.4 ("every item has a passing and a failing test").
+- Paths: `extension/src/app/doctor.mjs` (seven checks, one run at a time, removing leftovers, what the browser states about itself), `doctor-sample.mjs` (a 6,956-byte synthetic transport stream made by this project with FFmpeg from its test pattern and a sine tone; the command is in the file), `app-main.mjs`, `view/downloads.mjs`, `strings.mjs` (31 sentences in each language), `app.css`; tests `test/app/doctor.test.mjs`, `test/e2e/doctor.e2e.mjs`; gallery states and screenshots.
+- RED: the nine tests of the checks failed against a stub (most on reading a result that was not there rather than on a compared value, since the stub returned no checks; the first on its compared list); browser facts 1; the two browser tests against the page without a Doctor. The test that the built-in sample converts passed at once: it checks a data file against the existing converter and is not a behavioural RED. GREEN: `npm test` 346 pass (FFmpeg present, none skipped); `npm run test:e2e` 61 pass, twice in a row (Chromium 161, macOS arm64); `npm run check:ext` PASS (84 files); `python3 scripts/check_repository.py` PASS.
+- The checks, each with a passing and a failing case in the unit tests: temporary storage (written, read back, removed; full; refused), free space (enough; under 2 GB; under 100 MB; not stated), save location (Downloads with and without leave to save; a chosen folder that is writable, must be allowed again, or is forgotten), conversion self-test (ok; a refusal; a result without the picture; a crash; nothing left staged in each case), sites (some; all; none; allowed but with no page script registered), what is on disk (nothing; parts of unfinished downloads; parts of no download), browser (new enough; too old; lacking something; version not stated). A check that throws is a failed check and the rest still run.
+- Measured in Chromium on the real page: nothing runs until asked; on a fresh install storage, conversion, disk and browser pass, free space is stated as measured, the save location and the sites are shown as "check this" with the reason; the conversion self-test staged the sample and converted it through the real worker and left nothing behind; a forgotten folder is shown as not working; two sets of parts belonging to no download are found, removed with the button, and the check then passes; the outcome is said in the live region.
+- Decisions: the Doctor reads and tests; the only things it changes are its own probe file and self-test stage, the leftovers the user asks it to remove (looked at again at that moment, so a download begun since is not touched), and the page script registration when asked to put it right. Nothing is sent anywhere.
+- Not built: two checks the design suggested that need a particular page or video — what was detected on the current page, and fetching a small piece of a given source. The Doctor runs on the downloads page, which has no current page; the panel already says why a video cannot be downloaded.
+- Limits: free space is the browser's estimate for the extension's storage, not the disk the Downloads folder is on. The "register again" action is covered by the unit test of its trigger and was not exercised in the browser. The folder checks in the browser cover only the forgotten folder; a granted folder needs the real picker (owner's list).
+- Next ready: 5.1 source expiry and guided reopening.
 
 ## Reference experiments
 

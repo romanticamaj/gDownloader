@@ -46,8 +46,14 @@ export const settings = { editable: true, destinationEditable: true, destination
   parallel: 2, notify: true, sites: ['learn.example', 'video.example.org'], allSites: false, storageBytes: 912000000 };
 
 export const doctor = { runnable: true, checks: [
-  { id: 'd1', result: 'ok', detail: null }, { id: 'd2', result: 'warn', detail: '4.1 GB' }, { id: 'd3', result: 'ok', detail: 'Downloads/gDownloader' },
-  { id: 'd4', result: 'ok', detail: '0.4 s' }, { id: 'd5', result: 'ok', detail: '2' }, { id: 'd6', result: 'fail', detail: '3' }, { id: 'd7', result: 'pending', detail: null } ] };
+  { id: 'd1', result: 'ok', detail: null }, { id: 'd2', result: 'warn', detail: { key: 'doctor.d2.low', values: { free: 1500000000 } } },
+  { id: 'd3', result: 'ok', detail: { key: 'doctor.d3.downloads', values: { place: 'Downloads/gDownloader' } } },
+  { id: 'd4', result: 'ok', detail: { key: 'doctor.d4.ok', values: { ms: 412 } } }, { id: 'd5', result: 'ok', detail: { key: 'doctor.d5.some', values: { n: 2 } } },
+  { id: 'd6', result: 'warn', detail: { key: 'doctor.d6.leftover', values: { n: 3 } }, action: 'clean-leftovers', leftovers: ['a', 'b', 'c'] },
+  { id: 'd7', result: 'fail', detail: { key: 'doctor.d7.old', values: { version: 118, needed: 122 } } } ] };
+export const doctorRunning = { runnable: false, checks: [
+  { id: 'd1', result: 'ok', detail: null }, { id: 'd2', result: 'ok', detail: { key: 'doctor.d2.free', values: { free: 64000000000 } } }, { id: 'd3', result: 'running', detail: null },
+  { id: 'd4', result: 'pending', detail: null }, { id: 'd5', result: 'pending', detail: null }, { id: 'd6', result: 'pending', detail: null }, { id: 'd7', result: 'pending', detail: null } ] };
 
 const video = (id, title, state, extra = {}) => ({ id, title, state, reason: null, queued: false, fileName: `${title}.mp4`, space: null,
   details: d({ container: 'mp4', width: 1920, height: 1080, frameRate: 30, duration: 2712 }),
@@ -76,6 +82,7 @@ export const panels = {
 
 export const SURFACES = {
   app: { queue: { route: 'queue', ...queue }, 'queue-empty': { route: 'queue', jobs: [], progress: {} }, history: { route: 'history', ...history },
-    'history-empty': { route: 'history', jobs: [], progress: {} }, settings: { route: 'settings', jobs: [], progress: {}, settings }, doctor: { route: 'doctor', jobs: [], progress: {}, doctor } },
+    'history-empty': { route: 'history', jobs: [], progress: {} }, settings: { route: 'settings', jobs: [], progress: {}, settings }, doctor: { route: 'doctor', jobs: [], progress: {}, doctor },
+    'doctor-idle': { route: 'doctor', jobs: [], progress: {}, doctor: { runnable: true, checks: null } }, 'doctor-running': { route: 'doctor', jobs: [], progress: {}, doctor: doctorRunning } },
   panel: panels,
 };

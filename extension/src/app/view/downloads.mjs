@@ -8,6 +8,7 @@ import { button, facts, fractionOf, rail, status, toneOf } from './parts.mjs';
 const ROUTES = ['queue', 'history', 'settings', 'doctor'];
 const FINISHED = ['completed', 'canceled'];
 const BUSY = ['resolving', 'downloading', 'assembling', 'exporting'];
+const DOCTOR_CHECKS = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'];
 const RESTART = ['content-changed', 'layout-changed', 'no-range'];
 
 // The size estimated before the download was asked for, for as long as the true total is not known.
@@ -200,13 +201,17 @@ function settingsView(model, t, act) {
 
 function doctorView(model, t, act) {
   const doctor = model.doctor ?? {};
-  const checks = doctor.checks ?? ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map((id) => ({ id, result: 'pending', detail: null }));
+  const checks = doctor.checks ?? DOCTOR_CHECKS.map((id) => ({ id, result: 'pending', detail: null }));
+  // Sizes are stated in the reader's units; everything else goes into the sentence as it is.
+  const words = (detail) => t(detail.key, Object.fromEntries(Object.entries(detail.values ?? {}).map(([name, value]) => [name, name === 'free' ? formatBytes(value) : value])));
   return [
     h('div', { class: 'view-head' }, h('h2', {}, t('doctor.title')), h('p', {}, t('doctor.intro')),
       button(t('doctor.run'), { kind: 'primary', action: 'run-doctor', disabled: !doctor.runnable, on: () => act('run-doctor', {}) })),
-    h('ul', { class: 'checks' }, checks.map((check) => h('li', { data: { result: check.result } },
-      h('strong', {}, t(`doctor.${check.id}`)), status(check.result, t(`doctor.${check.result}`)),
-      check.detail ? h('p', { class: 'num' }, check.detail) : null))),
+    h('ul', { class: 'checks' }, checks.map((check) => h('li', { data: { result: check.result, check: check.id } },
+      h('strong', {}, t(`doctor.${check.id}`)),
+      check.result === 'running' ? status('resolving', t('doctor.running'), 'active') : status(check.result, t(`doctor.${check.result}`)),
+      check.detail ? h('p', {}, words(check.detail)) : null,
+      check.action && doctor.runnable ? button(t(`doctor.action.${check.action}`), { action: 'doctor-action', on: () => act('doctor-action', { check: check.id, action: check.action }) }) : null))),
   ];
 }
 
