@@ -106,15 +106,18 @@ test('G-stage: parts written and checkpointed survive closing the page; what was
 
 test('G-stage: staged parts and job records survive a browser restart, and jobs cut off by it return to the queue', async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-stage-'));
+  let ext = null;
   try {
-    let ext = await launchExtension({ profile });
+    ext = await launchExtension({ profile });
     const firstId = ext.id;
     let app = await openApp(ext);
     await app.evaluate(async () => {
       const { openJobStore } = await import('/src/app/job-store.mjs');
       const { createJob, transition } = await import('/src/core/job.mjs');
       const store = await openJobStore(chrome.storage.local);
-      const job = createJob({ id: 'restart', title: 'Restart', pageUrl: 'https://a.example/', key: 'k', destination: { backend: 'downloads' }, createdAt: 1 });
+      // A destination the product does not have: since 5.3 a browser that starts with unfinished downloads opens the downloads page
+      // by itself, and its engine would take this record up before the test has looked at what survived.
+      const job = createJob({ id: 'restart', title: 'Restart', pageUrl: 'https://a.example/', key: 'k', destination: { backend: 'test' }, createdAt: 1 });
       await store.put(transition(transition(job, { type: 'start' }, 2), { type: 'resolved', planKey: 'plan' }, 3));
       const stage = await window.gd.stage('restart');
       await stage.begin({ epoch: 1, planKey: 'plan' });
@@ -137,8 +140,7 @@ test('G-stage: staged parts and job records survive a browser restart, and jobs 
     // Twenty units: sixteen were checkpointed by the store on its own, four were written after it.
     assert.deepEqual(after, { stored: ['downloading', 1], recovered: ['restart'], now: ['queued', 'downloading'], report: { kept: 16, dropped: [], orphans: 4 }, twelve: sha(unitBytes(12, 200000)) });
     assert.deepEqual(ext.problems, []);
-    await ext.close();
-  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+  } finally { await ext?.close().catch(() => {}); fs.rmSync(profile, { recursive: true, force: true }); }
 });
 
 // The shipped extension asks for unlimitedStorage, and with it Chromium does not apply a quota

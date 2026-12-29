@@ -77,6 +77,8 @@ export const panels = {
     video('3', 'Unreadable from here', 'unsupported', { reason: 'unreadable', variants: [], estimate: null, details: null }),
   ] },
   none: { host: 'news.example', watching: 'off', restricted: false, videos: [] },
+  // Unfinished downloads and no downloads page open to run them.
+  stalled: { host: 'news.example', watching: 'site', restricted: false, stalled: 2, videos: [] },
   restricted: { host: null, watching: 'off', restricted: true, videos: [] },
 };
 

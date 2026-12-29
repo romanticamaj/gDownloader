@@ -64,6 +64,10 @@ export function renderPanel(doc, model, on = () => {}) {
     model.restricted
       ? h('div', { class: 'pane empty' }, h('h3', {}, t('panel.restricted.title')), h('p', {}, t('panel.restricted.body')))
       : [
+        // Unfinished downloads and no downloads page to run them: said here, where the user is looking.
+        model.stalled > 0 ? h('div', { class: 'pane notice', role: 'status', data: { notice: 'stalled' } },
+          h('p', {}, t('panel.stalled', { n: model.stalled })),
+          button(t('panel.stalled.action'), { action: 'continue', on: () => on('continue', {}) })) : null,
         h('div', { class: 'pane site' },
           h('p', {}, t(watching ? 'panel.site.on' : 'panel.site.off', { host: model.host }), watching ? null : h('small', {}, t('panel.site.help'))),
           watching ? button(t('panel.site.disable'), { kind: 'quiet', action: 'unwatch', on: () => on('unwatch', { host: model.host }) })

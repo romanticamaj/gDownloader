@@ -136,6 +136,8 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     if (error?.reason && !error.kind) return { type: 'fail', reason: 'unsupported', detail: error.reason };
     // The assembler's own failures (assemble.mjs). Running out of room and missing parts are handled like anywhere else.
     if (error?.assembly && error.kind !== 'quota' && error.kind !== 'stage-lost') return { type: 'fail', reason: 'assembly', detail: error.kind };
+    // The browser's own refusal for want of room, from a write nobody named: the parts stay and the job waits for room.
+    if (!error?.kind && error?.name === 'QuotaExceededError') return { type: 'wait', reason: 'quota', detail: null };
     switch (error?.kind) {
       case 'refused': return { type: 'fail', reason: 'not-allowed', detail: error.reason ?? null };
       // Out of room: while converting it is said as such; elsewhere the detail is the backend's ('disk') or the room check's ('space').

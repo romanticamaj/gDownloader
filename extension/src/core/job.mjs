@@ -84,3 +84,6 @@ export function jobKey({ pageUrl, videoKey, planKey, destination }) {
 export function findDuplicate(jobs, key) {
   return jobs.find((job) => job.key === key && !['canceled', 'failed', 'completed'].includes(job.state)) ?? null;
 }
+
+/** Would this job go on by itself if an engine were running? Queued, or cut off in the middle; not what waits for the user. */
+export const needsEngine = (job) => job?.state === 'queued' || ACTIVE_STATES.includes(job?.state);

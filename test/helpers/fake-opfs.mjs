@@ -8,7 +8,7 @@ class FakeFile extends Blob {
 }
 
 export function fakeDirectory({ quota = Infinity } = {}) {
-  const state = { used: 0, quota, openWriters: 0, writes: 0, failNextClose: false, onWrite: null };
+  const state = { used: 0, quota, openWriters: 0, writes: 0, failNextClose: false, onWrite: null, onOpen: null };
   const make = (name) => {
     const entries = new Map();
     const dir = {
@@ -47,6 +47,8 @@ export function fakeDirectory({ quota = Infinity } = {}) {
       kind: 'file', name, bytes: new Uint8Array(0),
       async getFile() { if (!siblings.has(name)) throw new DOMException('gone', 'NotFoundError'); return new FakeFile(handle.bytes); },
       async createWritable({ keepExistingData = false } = {}) {
+        // Opening a writer makes a working copy, and a browser can refuse that as well.
+        if (state.onOpen) await state.onOpen(name);
         let pending = keepExistingData ? [handle.bytes] : [];
         let size = keepExistingData ? handle.bytes.length : 0;
         let open = true;

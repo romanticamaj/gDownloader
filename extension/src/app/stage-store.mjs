@@ -48,6 +48,22 @@ async function readClaims(dir) {
   }
 }
 
+// The browser's refusal for want of room, whichever write it came from, is one kind of failure: 'quota'.
+const noRoom = (error) => (error?.name === 'QuotaExceededError' ? stageError('quota', 'The browser has no room left for this download') : error);
+
+/** Replace a small file in one go. */
+async function writeWhole(dir, name, body) {
+  let writable = null;
+  try {
+    writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await writable.write(body);
+    await writable.close();
+  } catch (error) {
+    await writable?.abort().catch(() => {});
+    throw noRoom(error);
+  }
+}
+
 export async function openStage(root, jobId) {
   if (!validId(jobId)) throw new Error('Invalid job id');
   const dir = await (await root.getDirectoryHandle('stage', { create: true })).getDirectoryHandle(jobId, { create: true });
@@ -66,8 +82,7 @@ export async function openStage(root, jobId) {
     const save = async () => {
       const body = JSON.stringify({ version: VERSION, epoch: meta.epoch, planKey: meta.planKey,
         units: Object.fromEntries([...units].map(([track, sizes]) => [track, Object.fromEntries(sizes)])) });
-      const writable = await (await dir.getFileHandle('index.json', { create: true })).createWritable();
-      try { await writable.write(new TextEncoder().encode(body)); await writable.close(); } catch (error) { await writable.abort().catch(() => {}); throw error; }
+      await writeWhole(dir, 'index.json', new TextEncoder().encode(body));
     };
     saving = saving.then(save, save);
     return saving;
@@ -142,9 +157,11 @@ export async function openStage(root, jobId) {
       const folder = await trackDir(track, true);
       const name = String(unit);
       const had = units.get(track)?.has(unit) ?? false;
-      const writable = await (await folder.getFileHandle(name, { create: true })).createWritable();
+      let writable = null;
       let total = 0;
       try {
+        // Opening a writer makes a working copy; the browser can refuse that for want of room as well.
+        writable = await (await folder.getFileHandle(name, { create: true })).createWritable();
         for await (const chunk of source) {
           total += chunk.byteLength;
           await writable.write(chunk);
@@ -154,10 +171,10 @@ export async function openStage(root, jobId) {
         if (epoch !== meta.epoch) throw stageError('stale', 'This writer belongs to an earlier start of the job');
         await writable.close();
       } catch (error) {
-        await writable.abort().catch(() => {});
+        await writable?.abort().catch(() => {});
         // Asking for the file created an empty one; do not leave it lying around.
         if (!had) await folder.removeEntry(name).catch(() => {});
-        throw error?.name === 'QuotaExceededError' ? stageError('quota', 'The browser has no room left for this download') : error;
+        throw noRoom(error);
       }
       if (!units.has(track)) units.set(track, new Map());
       units.get(track).set(unit, total);
@@ -169,8 +186,7 @@ export async function openStage(root, jobId) {
     async putNote(name, value) {
       const body = new TextEncoder().encode(JSON.stringify(value));
       if (!NOTE.test(`note-${name}.json`) || body.length > MAX_NOTE_BYTES) throw new Error('Invalid note');
-      const writable = await (await dir.getFileHandle(`note-${name}.json`, { create: true })).createWritable();
-      try { await writable.write(body); await writable.close(); } catch (error) { await writable.abort().catch(() => {}); throw error; }
+      await writeWhole(dir, `note-${name}.json`, body);
     },
     async getNote(name) {
       if (!NOTE.test(`note-${name}.json`)) throw new Error('Invalid note');

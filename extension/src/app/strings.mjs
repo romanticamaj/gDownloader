@@ -179,6 +179,8 @@ const en = {
   'detail.oddCodec': 'Kept in its original codec; some players cannot play it.',
 
   'panel.count': '{n} {n|video|videos} on this page',
+  'panel.stalled': '{n} {n|download is|downloads are} standing still because the downloads page is closed.',
+  'panel.stalled.action': 'Continue downloading',
   'panel.countOne': '1 video on this page',
   'panel.none.title': 'No video found on this page',
   'panel.none.body': 'If the page has a player, start it and open this panel again.',
@@ -452,6 +454,8 @@ const zh = {
   'detail.oddCodec': '保留原本的編碼，部分播放器可能無法播放。',
 
   'panel.count': '這個頁面有 {n} 支影片',
+  'panel.stalled': '有 {n} 個下載停著，因為下載頁被關掉了。',
+  'panel.stalled.action': '繼續下載',
   'panel.countOne': '這個頁面有 1 支影片',
   'panel.none.title': '這個頁面沒有找到影片',
   'panel.none.body': '如果頁面上有播放器，先按播放，再開一次這個面板。',

@@ -208,3 +208,28 @@ test('what a job has on disk can be read without opening it for writing, and wit
   await odd.checkpoint();
   assert.deepEqual(await stagedProgress(root, 'job-3'), { units: { done: 1, total: 2 }, parts: [1], bytes: 10 });
 });
+
+test('no room is said as no room wherever the browser refuses: opening a part, the index of what is saved, and a note', async () => {
+  // Measured in Chromium (one browser round in several): the refusal came from a write other than a part's own bytes,
+  // was not recognised, and the download ended as an internal fault instead of waiting for room.
+  const full = () => { throw new DOMException('The operation failed because it would cause the application to exceed its storage quota.', 'QuotaExceededError'); };
+  const root = fakeDirectory();
+  const stage = await begin(root);
+  root.state.onOpen = (name) => { if (name === '0') full(); };
+  await assert.rejects(() => stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(100))), (error) => error.kind === 'quota');
+  assert.deepEqual(stage.committed(), {}, 'and the empty file it asked for is not left behind');
+  root.state.onOpen = (name) => { if (name === 'note-layout.json') full(); };
+  await assert.rejects(() => stage.putNote('layout', { tracks: [] }), (error) => error.kind === 'quota');
+  // The sixteenth part brings a checkpoint with it; the part is on disk, the index could not be written.
+  root.state.onOpen = null;
+  for (let unit = 0; unit < 15; unit += 1) await stage.write({ track: 0, unit, epoch: 1 }, chunks(bytes(10)));
+  root.state.onOpen = (name) => { if (name === 'index.json') full(); };
+  await assert.rejects(() => stage.write({ track: 0, unit: 15, epoch: 1 }, chunks(bytes(10))), (error) => error.kind === 'quota');
+  await assert.rejects(() => stage.checkpoint(), (error) => error.kind === 'quota');
+  // Another kind of failure stays what it was.
+  root.state.onOpen = () => { throw new DOMException('gone', 'NotFoundError'); };
+  await assert.rejects(() => stage.putNote('layout', {}), (error) => error.name === 'NotFoundError' && !error.kind);
+  root.state.onOpen = null;
+  await stage.checkpoint();
+  assert.equal(root.state.openWriters, 0);
+});

@@ -915,3 +915,20 @@ test('room is judged on what is still missing, and only when the size is known: 
   await w.engine.settled();
   assert.equal(w.state(failing), 'completed');
 });
+
+test('a refusal for want of room that reaches the engine unnamed still makes the job wait for room, not fail', async () => {
+  // Whatever part of the browser refused, the name of the refusal is enough: the parts stay and trying again is offered.
+  let full = true;
+  const w = await world({ assemble: async (input) => { if (full) throw new DOMException('The operation failed because it would cause the application to exceed its storage quota.', 'QuotaExceededError'); return concatenate(input); } });
+  const media = hls(w.net, 'j1', 3);
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('j1', media.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).reason, w.job(id).detail], ['waiting', 'quota', null]);
+  full = false;
+  w.net.clear();
+  await w.engine.command(id, 'retry');
+  await w.engine.settled();
+  assert.equal(w.job(id).state, 'completed');
+  assert.equal(w.net.log.filter((entry) => /seg/.test(entry.url)).length <= 2, true, 'the saved parts were used');
+});

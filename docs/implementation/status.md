@@ -47,7 +47,7 @@ current progress.
 | 4.4 Doctor | **done** | 3.5 | See evidence below |
 | 5.1 source expiry and guided refresh | **done** | 3.3, 2.2 | See evidence below |
 | 5.2 failure classes, quota | **done** | 3.3 | See evidence below |
-| 5.3 resume after tab close and restart | pending | 3.3 | None |
+| 5.3 resume after tab close and restart | **done** | 3.3 | See evidence below |
 | 5.4 message validation and boundaries | pending | 2.3, 3.3 | None |
 | 6.1 large-file and memory measurement | pending | 3.5 | None |
 | 6.2 privacy policy, permission rationale | pending | 2.4 | None |
@@ -338,6 +338,26 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Found on the way: one browser round failed in the folder-writing test with an empty `Stopped.mp4` left behind. Right after a write is abandoned Chromium can refuse to remove the file, and that refusal was swallowed. Removal is now tried up to five times with pauses. If it is still refused, an empty file stays under the name; a later attempt for the same job replaces it.
 - Limits: the room check uses the browser's estimate for the extension's storage, not the disk of the Downloads folder, and does not apply to streams (their size is not stated). The full-disk case was measured for Downloads only; a chosen folder on a full disk is covered by the unit test with a fake and needs the real picker (owner's list). 429 with Retry-After and the finite retry policy are from 3.2; only the sentence for a server that keeps refusing is new. During this task two test runs stalled at browser start or page load (30 s and 180 s timeouts) and passed when run again; nothing in the product was involved as far as could be seen.
 - Next ready: 5.3 resuming after the browser restarts or the page is closed.
+
+### 5.3 Resuming after the browser restarts or the downloads page is closed — 2026-12-29
+
+- Requirements / tests: QUEUE-01/02, RESUME-01; E10 (close the page, stop the worker, restart the browser). Pause and cancel of one job among others were delivered in 3.3.
+- Paths: `extension/src/app/keep-going.mjs` (new), `core/job.mjs` (`needsEngine`), `sw.js`, `panel-main.mjs`, `view/panel.mjs`, `strings.mjs`, `app.css`, `stage-store.mjs`, `engine.mjs`; tests `test/app/keep-going.test.mjs`, `test/e2e/keep-going.e2e.mjs`, `test/app/stage-store.test.mjs`, `test/app/engine.test.mjs`; gallery state `panel/stalled` with four screenshots.
+- RED: keep-going 4 of 4 against a stub, and 1 more for a job whose destination this version does not have; in the browser 2 of 4 before the wiring (no page came up after the restart; the panel said nothing); staging store 1; engine 1. GREEN: `npm test` 386 pass, none skipped; `npm run check:ext` PASS (89 files); `python3 scripts/check_repository.py` PASS; `npm run test:e2e` 72 pass twice in a row (Chromium 161, macOS arm64).
+- What is delivered:
+  - Downloads run in the downloads page. When the browser starts, or the extension is updated, and a download is queued or was cut off in the middle, the worker opens that page behind whatever is in front, once. Paused, waiting, failed and finished jobs open nothing, and neither does a record this version cannot read or finish.
+  - When the page is closed with work unfinished, the panel says how many downloads are standing still and why, with one button that brings the page back without taking the user away from where they are. The notice goes when the page is back or the work is done.
+- Measured in Chromium, the real downloads page saving through Chrome:
+  - The browser is closed 40 parts into a 324-part stream and started again on the same profile. Nobody opens anything: the page comes up, not in front, exactly one of it; the download completes with at most 20 parts asked for twice; 649 s, decodes cleanly. A second download the user had paused is still paused.
+  - A browser started with only finished and paused jobs opens no page (4 s watched).
+  - The downloads page is closed mid-way: nothing is fetched meanwhile; the panel shows the notice; its button brings the page back and the download completes and decodes cleanly. With the page open and working the panel shows no notice.
+  - The service worker is stopped mid-way: parts keep arriving, the job is the same run (epoch 1), and a video added from the panel afterwards is taken up; both complete. This passed at its first run — it measures what 3.3 and 4.3 built. So did "nothing unfinished opens no page", which was true before the change as well.
+- Found on the way:
+  - Started the way the tests start it (an unpacked extension named on the command line), Chromium announces the extension as installed and does not announce the browser as started. Both events call the same function; the test therefore exercised the installed event. The started event in an ordinary Chrome is on the owner's list — **待站長確認**.
+  - One browser round ended a download as "internal fault" with the browser's own words about its storage quota. The refusal had come from a write other than a part's bytes (opening the part, the index of saved parts, or a note) and was not recognised. All of the staging store's writes now name it, and the engine treats the browser's refusal by its name when it arrives unnamed: the job waits for room with its parts kept. Reproduced in unit tests first; the browser test then passed four times alone and in both full rounds.
+  - The staging gate's restart test left a `downloads` job cut off in the profile; with this task the product page came up for it and its engine took the record up. That fixture now uses a destination the product does not have, and closes its browser when it fails (three stuck runs had piled up behind one failure).
+- Limits: the restart is the browser closing in order; a killed browser or a power cut was not tried here (what survives on disk without a clean close was measured in G-stage for a closed page only). Chrome's own session restore, the started event, and a restart by a person are on the owner's list. The page is not opened again while the browser keeps running after the user closes it — the panel's notice is the way back, and it is seen only when the panel is opened; the toolbar badge does not show it. There is no offscreen document in this design (decision D2 of the extension design: the engine lives in the downloads page), so E10's "lose offscreen context" is the closed-page case.
+- Next ready: 5.4 message validation and the security boundary (E19).
 
 ## Reference experiments
 

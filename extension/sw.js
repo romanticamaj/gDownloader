@@ -1,6 +1,7 @@
 // Service worker: it routes, it does not work. The engine lives in the downloads
 // page (app.html) because a worker can be stopped at any time.
 import { installBadge } from './src/app/badge.mjs';
+import { continueOnStartup } from './src/app/keep-going.mjs';
 import { installObserver } from './src/app/observer.mjs';
 import { openApp } from './src/app/open-app.mjs';
 import { openPanel } from './src/app/open-panel.mjs';
@@ -15,6 +16,11 @@ installSiteAccess(chrome);
 const sync = () => { syncSiteScripts(chrome).catch((error) => console.warn('page scripts:', String(error?.message || error))); };
 chrome.runtime.onInstalled.addListener(sync);
 chrome.runtime.onStartup.addListener(sync);
+// Downloads run in the downloads page. A browser started with unfinished ones gets that page back, behind whatever is in front.
+const keepGoing = () => { continueOnStartup(chrome).catch((error) => console.warn('continue downloads:', String(error?.message || error))); };
+chrome.runtime.onStartup.addListener(keepGoing);
+// An update of the extension closes its pages; what was running then goes on afterwards as well.
+chrome.runtime.onInstalled.addListener(keepGoing);
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return undefined;

@@ -5,6 +5,7 @@ import { panelVideos } from '../core/panel-model.mjs';
 import { describeOption } from './describe.mjs';
 import { loadDestination } from './destination-prefs.mjs';
 import { downloadRequest, sendToEngine } from './enqueue.mjs';
+import { stalledWork } from './keep-going.mjs';
 import { loadPrefs, resolveMode } from './prefs.mjs';
 import { pageFetch } from './page-fetch.mjs';
 import { pinningFetch } from './pin.mjs';
@@ -49,6 +50,7 @@ const choices = new Map(); // the source chosen for a video that had several
 const variants = new Map(); // the quality chosen for a video
 const names = new Map(); // a file name the user typed
 const queued = new Set(); // videos handed to the downloads page from this panel
+let stalled = 0; // downloads that would go on if the downloads page were open, while it is not
 let looking = 0;
 let looked = false; // the tab has been examined at least once
 
@@ -65,7 +67,7 @@ function render() {
   const where = active?.closest?.('.video')?.dataset.id;
   const field = active?.dataset?.field;
   const caret = field === 'name' ? [active.selectionStart, active.selectionEnd] : null;
-  renderPanel(document, { locale: prefs.locale, mode, host, restricted: !host, watching, videos: list, canQueue: true, settled: looked && looking === 0 }, act);
+  renderPanel(document, { locale: prefs.locale, mode, host, restricted: !host, watching, videos: list, stalled, canQueue: true, settled: looked && looking === 0 }, act);
   const card = where ? [...document.querySelectorAll('.video')].find((node) => node.dataset.id === where) : null;
   const again = card && field ? [...card.querySelectorAll('[data-field]')].find((node) => node.dataset.field === field) : null;
   if (again) { again.focus(); if (caret) again.setSelectionRange(...caret); }
@@ -131,6 +133,8 @@ async function download(detail) {
 
 function act(action, detail) {
   if (action === 'open-app') chrome.runtime.sendMessage({ type: 'open-app' });
+  // Behind the panel: the user stays where they are and the downloads go on.
+  else if (action === 'continue') chrome.runtime.sendMessage({ type: 'open-app', focus: false }).then(checkStalled, () => {});
   // Chrome closes the toolbar panel while it asks; the worker starts the page scripts once the answer is yes.
   // Opened as a window, this page survives the question and shows the new state itself.
   else if (action === 'watch') watchSite(chrome, tab.url).then((result) => { if (result.granted) location.reload(); }, () => {});
@@ -150,6 +154,16 @@ function act(action, detail) {
   }
 }
 
+// Is work standing still for want of the downloads page? Asked when the panel opens and whenever the jobs or the tabs change.
+async function checkStalled() {
+  const found = await stalledWork(chrome).catch(() => ({ waiting: 0, pageOpen: true }));
+  const now = found.pageOpen ? 0 : found.waiting;
+  if (now !== stalled) { stalled = now; render(); }
+}
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && Object.keys(changes).some((key) => key.startsWith('job:'))) checkStalled(); });
+chrome.tabs.onRemoved.addListener(() => { checkStalled(); });
+chrome.tabs.onUpdated.addListener((id, change) => { if (change.status === 'complete') checkStalled(); });
+
 let again = null;
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (sender.id !== chrome.runtime.id || message?.type !== 'videos-changed' || message.tabId !== tab?.id) return;
@@ -158,4 +172,5 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 
 render();
+checkStalled();
 await refresh();
