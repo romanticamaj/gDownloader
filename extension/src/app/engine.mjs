@@ -504,6 +504,12 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
   const during = async (work) => { ops += 1; try { return await work(); } finally { ops -= 1; pump(); checkIdle(); } };
 
   const engine = {
+    /** How many downloads run together, from the settings. Fewer does not stop what runs; more starts the next ones now. */
+    configure({ maxActiveJobs }) {
+      if (![1, 2, 3].includes(maxActiveJobs)) throw new Error(`Invalid maxActiveJobs: ${maxActiveJobs}`);
+      limits.maxActiveJobs = maxActiveJobs;
+      pump();
+    },
     /** Call once when the page opens: jobs stored as running were cut off, and stages without a live job are leftovers. */
     start: () => during(async () => {
       await jobs.recover(now());

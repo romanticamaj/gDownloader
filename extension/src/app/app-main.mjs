@@ -5,11 +5,12 @@ import { cleanFolder, receiptLabel } from '../core/destination.mjs';
 import { loadDestination, saveDestination } from './destination-prefs.mjs';
 import { createAssembler } from './assemble.mjs';
 import { browserFacts, createDoctor } from './doctor.mjs';
+import { createNotices } from './notices.mjs';
 import { hostEngine } from './engine-host.mjs';
 import { syncSiteScripts } from './site-scripts.mjs';
 import { translator } from './strings.mjs';
 import { fileState } from './receipt-check.mjs';
-import { loadPrefs, resolveMode, savePref } from './prefs.mjs';
+import { HEIGHTS, loadPrefs, resolveMode, savePref } from './prefs.mjs';
 import { siteAccess, unwatchAllSites, unwatchSite, watchAllSites } from './site-access.mjs';
 import { createMeter, describeProgress } from '../core/progress.mjs';
 import { stagedProgress } from './stage-store.mjs';
@@ -18,7 +19,10 @@ import { keepFocus } from './view/dom.mjs';
 import { announceText, patchProgress, renderApp } from './view/downloads.mjs';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
-const state = { jobs: [], progress: {}, settings: { editable: false, sites: [], allSites: false, sitesNote: null, destinationNote: null }, ...(await loadPrefs(chrome.storage.local, { uiLanguage: chrome.i18n.getUILanguage() })) };
+const readPrefs = () => loadPrefs(chrome.storage.local, { uiLanguage: chrome.i18n.getUILanguage() });
+const first = await readPrefs();
+const state = { jobs: [], progress: {}, locale: first.locale, modePreference: first.modePreference,
+  settings: { editable: true, heights: HEIGHTS, parallel: first.parallel, maxHeight: first.maxHeight, notify: first.notify, notifyNote: null, storageBytes: null, sites: [], allSites: false, sitesNote: null, destinationNote: null } };
 
 const root = await navigator.storage.getDirectory();
 const spawn = () => new Worker('/src/app/assemble-worker.mjs', { type: 'module' });
@@ -27,6 +31,26 @@ const host = await hostEngine({ chrome, root, indexedDB, locks: navigator.locks,
 const doctor = createDoctor({ root, chrome, estimate: () => navigator.storage.estimate(), handles: host.handles, jobs: host.jobs, assemble: createAssembler({ spawn }),
   browser: browserFacts(globalThis, chrome.runtime.getManifest()), now: () => performance.now() });
 state.doctor = { runnable: true, checks: null };
+host.engine.configure({ maxActiveJobs: state.settings.parallel });
+// A notice from the system for what happens while this page is not the one being looked at.
+const notices = createNotices({ chrome, t: () => translator(state.locale), enabled: () => state.settings.notify,
+  looking: () => document.visibilityState === 'visible' && inFront });
+let inFront = true;
+const lookInFront = async () => { inFront = (await chrome.tabs.getCurrent().catch(() => null))?.active !== false; };
+// How much the browser holds for this extension: mostly the parts of downloads that are not finished.
+async function readStorage() { state.settings.storageBytes = (await navigator.storage.estimate().catch(() => null))?.usage ?? null; }
+// A setting changed here or on another downloads page.
+async function readSettings() {
+  const prefs = await readPrefs();
+  Object.assign(state.settings, { parallel: prefs.parallel, maxHeight: prefs.maxHeight, notify: prefs.notify });
+  host.engine.configure({ maxActiveJobs: prefs.parallel });
+}
+async function setNotify(on) {
+  // The browser asks the first time. Until it says yes nothing is saved and nothing is shown.
+  const allowed = !on || await chrome.permissions.request({ permissions: ['notifications'] }).catch(() => false);
+  state.settings.notifyNote = allowed ? null : 'blocked';
+  await savePref(chrome.storage.local, 'notify', on && allowed);
+}
 async function runDoctor() {
   if (!state.doctor.runnable) return;
   state.doctor.runnable = false;
@@ -208,6 +232,11 @@ function draw() {
     if (action === 'resolve-wait') await resolveWait(detail.id);
     if (action === 'reveal') { const receipt = host.jobs.get(detail.id)?.receipt; if (receipt?.backend === 'downloads') await chrome.downloads?.show(receipt.downloadId); }
     if (action === 'open-page') { const url = host.jobs.get(detail.id)?.pageUrl; if (isWeb(url)) await chrome.tabs.create({ url }); }
+    if (action === 'set' && detail.key === 'parallel') { await savePref(chrome.storage.local, 'parallel', Number(detail.value)); await readSettings(); render(); }
+    if (action === 'set' && detail.key === 'maxHeight') { await savePref(chrome.storage.local, 'maxHeight', detail.value === '' ? null : Number(detail.value)); await readSettings(); render(); }
+    if (action === 'set' && detail.key === 'notify') { await setNotify(detail.value === true).catch(() => { state.settings.notifyNote = 'blocked'; }); await readSettings(); render(); }
+    // Only parts that belong to no download, or to one that is finished or cancelled: what an unfinished download has is kept.
+    if (action === 'clear-storage') { await doctor.clean(await doctor.leftovers()); await readStorage(); render(); }
     if (action === 'set' && detail.key === 'subfolder') {
       state.settings.subfolder = detail.value;
       let folder = null;
@@ -241,12 +270,15 @@ function announce() {
   const said = toAnnounce(host.jobs.list()).map((job) => announceText(job, state.locale));
   if (said.length) document.getElementById('announce').textContent = said.join('. ');
 }
-host.jobs.subscribe(() => { announce(); measureSoon().then(() => render()); checkFiles(); });
+host.jobs.subscribe(() => { announce(); lookInFront().then(() => notices.see(host.jobs.list())); measureSoon().then(() => render()); checkFiles(); });
+await lookInFront();
+await notices.see(host.jobs.list());
 const sitesChanged = () => readSites().then(() => render());
 chrome.permissions.onAdded.addListener(sitesChanged);
 chrome.permissions.onRemoved.addListener(sitesChanged);
 chrome.storage.local.onChanged.addListener((changes) => { if ('destination.default' in changes) readDestination().then(() => render()); });
-await Promise.all([readSites(), readDestination()]);
+chrome.storage.local.onChanged.addListener((changes) => { if (['engine.parallel', 'quality.maxHeight', 'notify.enabled'].some((key) => key in changes)) readSettings().then(() => render()); });
+await Promise.all([readSites(), readDestination(), readStorage()]);
 render();
 measureSoon();
 setInterval(() => { if (document.visibilityState === 'visible') measureSoon(); }, 1000);

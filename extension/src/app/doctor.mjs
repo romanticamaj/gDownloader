@@ -143,6 +143,11 @@ export function createDoctor(env) {
       running ??= runAll(onUpdate).finally(() => { running = null; });
       return running;
     },
+    /** The staged parts that belong to no download, or to one that is finished: what `clean` may remove. */
+    async leftovers() {
+      const jobs = new Map(env.jobs.list().map((job) => [job.id, job]));
+      return (await listStages(root)).filter((name) => name !== SELF_TEST && (!jobs.has(name) || FINISHED.includes(jobs.get(name).state)));
+    },
     /** Remove the staged parts the last run found to belong to no download. Returns how many were removed. */
     async clean(names) {
       const jobs = new Map(env.jobs.list().map((job) => [job.id, job]));

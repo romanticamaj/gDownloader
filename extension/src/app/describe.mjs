@@ -8,6 +8,7 @@ import { describeMedia, estimateSize, sampleIndexes } from '../core/estimate.mjs
 import { describeHls } from '../core/hls.mjs';
 import { buildPlan } from '../core/plan.mjs';
 import { requestPolicy } from '../core/request-policy.mjs';
+import { atOrBelow } from '../core/select.mjs';
 import { playlistText, sizeOf } from './read.mjs';
 
 const PROBES_PER_TRACK = 3;
@@ -60,15 +61,17 @@ async function describeFile({ fetch, option, element, policy }) {
 /**
  * option: one entry of a resolved video's `options`. element: { width, height, duration }
  * as the player reports them. frameUrl: the frame that holds the video. variant: a choice id.
+ * preferHeight: the quality asked for in the settings, used when no choice was made.
  */
-export async function describeOption({ fetch, option, element = {}, frameUrl, variant = null }) {
+export async function describeOption({ fetch, option, element = {}, frameUrl, variant = null, preferHeight = null }) {
   const policy = requestPolicy(option.url, { namedBy: frameUrl, observed: option.evidence === 'observed', witness: option.witness ?? 'browser' });
   if (!policy.allowed) return refused('unreadable');
   if (option.kind === 'file') return describeFile({ fetch, option, element, policy });
   const text = await playlistText(fetch, option.url, policy);
   if (text === null) return refused('unreadable');
   const variants = choices(option.kind === 'dash' ? dashVariants(text) : describeHls(text)?.variants ?? []);
-  const chosen = variants.find((item) => item.id === variant) ?? variants[0] ?? null;
+  // What the user picked for this video; else the best at or under their preferred quality; else the best there is.
+  const chosen = variants.find((item) => item.id === variant) ?? (preferHeight && variants.length ? atOrBelow(variants, preferHeight) : null) ?? variants[0] ?? null;
   let plan;
   try {
     plan = await buildPlan({ url: option.url, text, maxHeight: chosen?.height, loadText: async (url) => {

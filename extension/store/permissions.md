@@ -22,7 +22,7 @@ No site access is requested at install.
 |---|---|---|
 | Access to a site (`http://*/*`, `https://*/*`, granted per site or for all sites) | You choose "Watch this site" in the panel or "Watch all sites" in settings | Automatic detection on that site and downloading with your signed-in session |
 | `downloads` | You choose Chrome's Downloads folder as the destination | Hand the finished file to Chrome and learn when it is saved |
-| `notifications` | You turn on completion notices | Tell you when a download finishes or needs attention |
+| `notifications` | You turn on "Tell me when a download finishes or needs me" in settings | A notice from the system when a download finishes, waits or fails while the downloads page is not the tab in front. Off by default; nothing is shown and nothing is saved until the browser's own question is answered with yes |
 
 ## What per-site access does and does not cover
 

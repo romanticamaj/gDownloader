@@ -945,3 +945,25 @@ test('a part the server redirects is asked for once: the job stops saying so, an
   assert.equal(w.net.count(/\/j1\/seg-2\.ts$/), 1, 'not asked again');
   assert.deepEqual(w.delays, []);
 });
+
+test('how many downloads run together can be changed while they run: fewer lets the running ones finish, more starts the next at once', async () => {
+  const w = await world();
+  const media = ['j1', 'j2', 'j3'].map((tag) => hls(w.net, tag, 4));
+  const gate = w.net.gate(/seg-\d+\.ts$/);
+  w.engine.configure({ maxActiveJobs: 1 });
+  await w.engine.start();
+  const ids = [];
+  for (const [i, item] of media.entries()) ids.push((await w.engine.enqueue(request(`j${i + 1}`, item.url))).job.id);
+  await until(() => gate.waiting() === 3, 'the first job to be asking for its parts');
+  await tick(20);
+  assert.deepEqual(ids.map(w.state), ['downloading', 'queued', 'queued']);
+  w.engine.configure({ maxActiveJobs: 3 });
+  await until(() => ids.map(w.state).join() === 'downloading,downloading,downloading', 'all three to run');
+  w.engine.configure({ maxActiveJobs: 1 });
+  await tick(20);
+  assert.deepEqual(ids.map(w.state), ['downloading', 'downloading', 'downloading'], 'nothing running is stopped');
+  for (const bad of [0, 4, 2.5, '2', null]) assert.throws(() => w.engine.configure({ maxActiveJobs: bad }), /maxActiveJobs/);
+  gate.release();
+  await w.engine.settled();
+  assert.deepEqual(ids.map(w.state), ['completed', 'completed', 'completed']);
+});

@@ -109,3 +109,15 @@ test('a source only the page vouches for keeps that mark when it is described: n
   const neighbour = await describeOption({ fetch: site.fetch, option: reported, element, frameUrl: 'http://192.168.0.7/watch' });
   assert.equal(neighbour.unsupported, null, 'a page on the local network may point at its neighbours');
 });
+
+test('a preferred quality picks the best choice at or under it; the lowest when all are above; and a choice made by hand wins', async () => {
+  const files = { [B + 'master.m3u8']: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nfhd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\nhd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow.m3u8\n' };
+  for (const name of ['fhd', 'hd', 'low']) { files[B + `${name}.m3u8`] = media([`${name}-0.ts`]); files[B + `${name}-0.ts`] = 1000; }
+  const pick = async (extra) => (await describeOption({ fetch: origin(files).fetch, option: option('master.m3u8', 'hls'), element, ...extra })).variant;
+  assert.equal(await pick({}), '1080', 'no preference: the best');
+  assert.equal(await pick({ preferHeight: 720 }), '720');
+  assert.equal(await pick({ preferHeight: 480 }), '360', 'the best under the ceiling');
+  assert.equal(await pick({ preferHeight: 1440 }), '1080');
+  assert.equal(await pick({ preferHeight: 240 }), '360', 'nothing that low: the lowest there is');
+  assert.equal(await pick({ preferHeight: 480, variant: '1080' }), '1080', 'what the user picked in the panel');
+});

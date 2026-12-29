@@ -170,7 +170,8 @@ function settingsView(model, t, act) {
             (s.heights ?? []).map((height) => h('option', { value: String(height), selected: s.maxHeight === height }, t('settings.quality.limit', { height }))))),
         h('label', { class: 'field' }, h('span', {}, t('settings.parallel')),
           h('select', { class: 'select', disabled: off, on: { change: set('parallel') } }, [1, 2, 3].map((n) => h('option', { value: String(n), selected: (s.parallel ?? 2) === n }, String(n))))),
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!s.notify, disabled: off, on: { change: set('notify') } }), h('span', {}, t('settings.notify')))),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!s.notify, disabled: off, on: { change: set('notify') } }), h('span', {}, t('settings.notify'))),
+        s.notifyNote ? h('p', { class: 'video-note', role: 'status', data: { tone: 'attention' } }, t(`settings.notify.${s.notifyNote}`)) : null),
       h('div', { class: 'group' }, h('h3', {}, t('settings.sites')),
         s.allSites
           ? h('ul', { class: 'sites' }, h('li', {}, h('span', {}, t('settings.sites.all')), button(t('panel.site.disable'), { kind: 'quiet', action: 'unwatch-all', on: () => act('unwatch-all', {}) })))
@@ -181,7 +182,7 @@ function settingsView(model, t, act) {
         s.sitesNote ? h('p', { class: 'video-note', role: 'status', data: { tone: 'attention' } }, t(`settings.sites.${s.sitesNote}`)) : null,
         s.allSites ? null : h('div', { class: 'inline' }, button(t('panel.site.enableAll'), { action: 'watch-all', on: () => act('watch-all', {}) }), h('span', { class: 'path' }, t('settings.sites.allHelp')))),
       h('div', { class: 'group' }, h('h3', {}, t('settings.storage')),
-        h('div', { class: 'inline' }, h('span', { class: 'num' }, formatBytes(s.storageBytes) ?? t('detail.unknown')),
+        h('div', { class: 'inline' }, h('span', { class: 'num', data: { storage: 'usage' } }, formatBytes(s.storageBytes) ?? t('detail.unknown')),
           button(t('settings.storage.clear'), { action: 'clear-storage', disabled: off, on: () => act('clear-storage', {}) })))),
   ];
 }

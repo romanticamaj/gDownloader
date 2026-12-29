@@ -50,7 +50,7 @@ current progress.
 | 5.3 resume after tab close and restart | **done** | 3.3 | See evidence below |
 | 5.4 message validation and boundaries | **done** | 2.3, 3.3 | See evidence below |
 | 6.1 large-file and memory measurement | **done** | 3.5 | See evidence below |
-| 6.2 privacy policy, permission rationale | pending | 2.4 | None |
+| 6.2 privacy policy, permission rationale | **done**; owner confirmation open (待站長確認) | 2.4 | See evidence below |
 | 6.3 package, docs, regression checklist | pending | all | None |
 | Release gates R1–R10 (design §9.4) | pending | all | None |
 
@@ -398,6 +398,18 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Gate status: G-big **pass for Downloads**; **needs-user-interaction** for a chosen folder (the picker, the permission and a real disk: owner's list, with G-dir — 待站長確認).
 - Limits: one machine, Chromium for Testing only; a local server; one muxed H.264/AAC stream (separate tracks at this size were measured with the gate's own page in G-mux, not through the product); no upper size was looked for; several large jobs at once were not measured; the saved file's hash differs between two runs of the same length while its size does not, which was not looked into.
 - Next ready: 6.2 privacy policy, permission rationale and the store policy review.
+
+### 6.2 Privacy policy, permission rationale, store policy review — 2026-12-29
+
+- Requirements / tests: SAVE-01, QUEUE-02, INFO-01 (preferred quality); release gate R9. State: the documents are written and match the code; **the owner's confirmation is open (待站長確認)** and nothing is published.
+- Paths: `extension/store/privacy-policy.md` (new, draft), `extension/store/policy-review.md` (new), `extension/store/permissions.md` (notices row); and, because a rationale may not describe what does not exist, the four settings that were drawn but not wired: `extension/src/app/prefs.mjs`, `notices.mjs` (new), `describe.mjs`, `engine.mjs` (`configure`), `doctor.mjs` (`leftovers`), `app-main.mjs`, `panel-main.mjs`, `view/downloads.mjs`, `strings.mjs`; tests `test/app/prefs.test.mjs`, `notices.test.mjs` (new), `describe.test.mjs`, `engine.test.mjs`, `test/e2e/settings.e2e.mjs` (new).
+- Found while writing the rationale: "Downloads at the same time", "Preferred quality", "Tell me when a download finishes or needs me" and "Delete parts of removed downloads" were shown disabled since 1.4 and never wired, and the store text already gave a reason for `notifications`. They now work.
+- RED: preferences 3 (defaults missing; `parallel` refused as unknown), preferred quality 1 (the best was always chosen), parallel limit 1 (against a stub: six requests in flight where three were expected), notices 2 (against a stub: nothing shown); in the browser 5/5 against the disabled controls. GREEN: `npm test` 398 pass, 0 skipped; `npm run check:ext` PASS (93 files); `npm run test:e2e` 84 pass, 0 skipped (122 s); `python3 scripts/check_repository.py` PASS. Chromium 161, macOS.
+- Measured in the browser with the real extension: with "Up to 480p" the panel starts on the lower of two streams and the saved file is that stream (probed height), and "Best available" puts it back; with one download at a time never more than one ran in 12 samples, raising it to three started the two waiting ones without a reload, and the choice survives a reload; with notices on, a download that finished while another tab was in front produced one system notice, and none with the page in front or with notices off; leftover parts were deleted on request while a paused download kept its own.
+- Privacy policy draft: every statement was checked against the code (no address of its own in the package beyond the manifest's home page, no `cookies`/`history`/`tabs` permission, observed addresses in session storage per tab, job records can hold media addresses with tokens and stay local, storage closed to page scripts).
+- Store policy review: the program policies and the MV3 requirements were read on this date (the pages show no date; the pages they link to were not read). Seven points need the owner's decision or a careful sentence, among them access to all sites, the `declarativeNetRequestWithHostAccess` permission and its store sentence from 5.4, and where the policy would be hosted.
+- Limits: the browser's question when notices are first turned on was not answered by a person (the test shows only that nothing is saved before it is; the notice itself was measured with the permission already granted) — owner's list. "In front" means the downloads tab is the active tab of its window; a window behind another application was not measured. A notice was not looked at on screen, only read back from the browser's list. The preferred quality applies to what the panel offers first; a download already queued keeps its own. Not legal advice; no lawyer read the draft.
+- Next ready: 6.3 packaging, version, docs, regression list.
 
 ## Reference experiments
 
