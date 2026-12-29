@@ -83,8 +83,14 @@ test('what cannot be put in an MP4 is refused by name, and bytes that are not me
   // The library does not list a track it cannot read. A picture that was promised and is not there must not turn into a sound-only file.
   const refused = await remux({ lib, inputs: [input(fs.readFileSync(old))], sink: sink(), expectVideo: true }).catch((error) => error);
   assert.deepEqual([refused.kind, refused.detail], ['unsupported-codec', 'video: not readable']);
-  const unknown = await remux({ lib, inputs: [input(fs.readFileSync(old))], sink: sink() });
-  assert.deepEqual(unknown.tracks.map((track) => [track.type, track.codec]), [['audio', 'mp3']], 'with no promise of a picture, what can be read is converted and the report says what that was');
+  // Nobody promised a picture, but the stream's own table lists one: still not a sound-only result.
+  const unpromised = await remux({ lib, inputs: [input(fs.readFileSync(old))], sink: sink() }).catch((error) => error);
+  assert.deepEqual([unpromised.kind, unpromised.detail], ['unsupported-codec', 'video: stream type 2 is not readable']);
+  // A stream that really is sound only is converted, and the report says what it was.
+  const radio = path.join(tmp, 'radio.ts');
+  ff(['-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '2', '-c:a', 'aac', '-f', 'mpegts', radio]);
+  const sound = await remux({ lib, inputs: [input(fs.readFileSync(radio))], sink: sink() });
+  assert.deepEqual(sound.tracks.map((track) => [track.type, track.codec]), [['audio', 'aac']]);
   const noise = Buffer.alloc(200000);
   for (let i = 0; i < noise.length; i += 1) noise[i] = (i * 2654435761) >>> 24;
   assert.equal((await remux({ lib, inputs: [input(noise)], sink: sink() }).catch((error) => error)).kind, 'unreadable');

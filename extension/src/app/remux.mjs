@@ -5,6 +5,7 @@
 // Packets are copied in stored order under the timeline rule of core/assembly.mjs; what
 // that rule leaves out is counted. Nothing here decides whether to convert — that is the recipe.
 import { createTimelineGuard, summarizeAssembly } from '../core/assembly.mjs';
+import { tsStreams } from '../core/ts-probe.mjs';
 
 const AHEAD_SECONDS = 5;
 const REPORT_EVERY = 64;
@@ -34,6 +35,8 @@ function pacer(count) {
   };
 }
 
+const PROBE_BYTES = 2 * 1024 * 1024;
+
 async function attempt(layout, { lib, inputs, sink, audioOnly, expectVideo, expectedDuration, signal, onProgress, estimate }) {
   const stop = () => { if (signal?.aborted) throw remuxError('aborted'); };
   stop();
@@ -55,8 +58,15 @@ async function attempt(layout, { lib, inputs, sink, audioOnly, expectVideo, expe
     if (audio && !chosen.some((entry) => entry.type === 'audio')) chosen.push({ type: 'audio', track: audio });
   }
   if (chosen.length === 0) throw remuxError('no-tracks');
-  // A track the library cannot read is simply absent from its list.
-  if (expectVideo && !audioOnly && !chosen.some((entry) => entry.type === 'video')) throw remuxError('unsupported-codec', 'video: not readable');
+  // A track the library cannot read is simply absent from its list. A picture that was promised, or that the
+  // stream's own table lists, must not quietly turn into a sound-only file.
+  if (!audioOnly && !chosen.some((entry) => entry.type === 'video')) {
+    if (expectVideo) throw remuxError('unsupported-codec', 'video: not readable');
+    for (const source of inputs) {
+      const declared = tsStreams(new Uint8Array(await source.read(0, Math.min(source.size, PROBE_BYTES))));
+      if (declared?.video.length) throw remuxError('unsupported-codec', `video: stream type ${declared.video[0]} is not readable`);
+    }
+  }
 
   const format = new lib.Mp4OutputFormat({ fastStart: layout });
   let position = 0;
