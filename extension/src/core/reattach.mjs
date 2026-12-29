@@ -2,7 +2,7 @@
 // This picks which of the sources a page shows now are worth offering. It does not decide
 // that one is the same video: the engine proves that against the parts already saved.
 
-const MAX_OFFERS = 4;
+const MAX_LISTED = 16;
 
 const withoutFragment = (address) => { try { const url = new URL(address); url.hash = ''; return url.href; } catch { return null; } };
 
@@ -12,21 +12,20 @@ export function samePage(a, b) {
   return left !== null && left === withoutFragment(b);
 }
 
-// A video's key is "frame:page-load:element". The middle part changes with every load; the frame and the element's place do not.
-const placeOf = (key) => { const parts = String(key ?? '').split(':'); return parts.length === 3 ? `${parts[0]}:${parts[2]}` : null; };
-
-/** videos: what the tab shows now (resolveTab). Returns sources to offer the job, each naming where it was seen. */
+/**
+ * videos: what the tab shows now (resolveTab). Returns sources to offer the job, each naming where it was seen.
+ * Every candidate of the job's kind is offered. Where a video sits on the page is not used: after a reload the
+ * elements are numbered in the order they start playing, and a playlist the page loaded is listed under every
+ * element it could belong to (both measured in Chromium), so position says nothing about which video is which.
+ */
 export function offersFor(job, videos, tabId) {
   const wanted = job.candidate ?? {};
-  const usable = (videos ?? []).map((video) => ({ video, options: (video.options ?? []).filter((option) => option.kind === wanted.kind && option.url !== wanted.url && /^https?:\/\//i.test(option.url ?? '')) }))
-    .filter((entry) => entry.options.length > 0);
-  const place = placeOf(job.videoKey);
-  const inPlace = place === null ? [] : usable.filter((entry) => placeOf(entry.video.key) === place);
   const offers = [];
   const seen = new Set();
-  for (const { video, options } of inPlace.length ? inPlace : usable) {
-    for (const option of options) {
-      if (seen.has(option.url) || offers.length >= MAX_OFFERS) continue;
+  for (const video of videos ?? []) {
+    for (const option of video.options ?? []) {
+      if (option.kind !== wanted.kind || option.url === wanted.url || !/^https?:\/\//i.test(option.url ?? '')) continue;
+      if (seen.has(option.url) || offers.length >= MAX_LISTED) continue;
       seen.add(option.url);
       offers.push({ url: option.url, kind: option.kind, frameUrl: video.frameUrl, evidence: option.evidence, witness: option.witness ?? 'browser', tabId, documentId: video.documentId });
     }

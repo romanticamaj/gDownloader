@@ -286,24 +286,26 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     // Offers are taken by this run and tried once; a run that ends leaves none behind.
     let offers = (Array.isArray(job.offers) ? job.offers : []).map((offer) => cleanOffer(job, offer)).filter(Boolean);
     if (job.offers) await amend(run.id, (found) => (found.offers ? { ...found, offers: null } : null));
+    // A source can stand in for the job's own only if saved bytes can prove it is the same video. A layout alone
+    // proves nothing (another video cut the same way has it too), and neither does where it sits on the page.
+    const provable = !fresh && Object.values(committed).some((units) => units.length > 0);
+    if (offers.length && !provable) throw problem('identity', { detail: 'nothing-saved' });
     if (!offers.length) {
       // A stated deadline is judged now, not when the download was added.
       const decision = dispatchDecision(job.candidate?.lease ?? null, now(), { marginMs: limits.leaseMarginMs });
-      if (decision.action === 'refresh-first') offers = await ask(job);
+      if (decision.action === 'refresh-first' && provable) offers = await ask(job);
       if (!offers.length && decision.state === 'expired') throw problem('source-expired');
     }
 
     let found = null;
     if (offers.length) {
-      // Nothing on disk to compare with: only an offer that cannot be mistaken for another video is taken.
-      if (fresh && offers.length > 1) throw problem('identity', { detail: 'not-same-video' });
       let refusal = null;
       for (const offer of offers) {
         const source = { ...job.candidate, ...offer };
         delete source.lease;
         try {
           const candidate = await resolveSource(run, job, source);
-          if (!fresh) await proveSame(run, job, candidate, committed);
+          await proveSame(run, job, candidate, committed);
           found = candidate;
           const { expiresAt, expiryAuthority, ...kept } = source;
           const attached = { ...kept, lease: leaseFor(source, now(), run.epoch) };
@@ -453,7 +455,8 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
         await run.stage?.checkpoint().catch(() => {});
         const waiting = event ? await apply(run.id, event, mine).catch(() => null) : null;
         // Stopped because the source refused: where a page can be asked for the source as it is now, ask, and go on if it has one.
-        if (waiting?.state === 'waiting' && waiting.reason === 'source' && ['http', 'source-expired', 'source-gone'].includes(error?.kind)) {
+        const saved = Object.values(run.stage?.committed() ?? {}).some((units) => units.length > 0);
+        if (saved && waiting?.state === 'waiting' && waiting.reason === 'source' && ['http', 'source-expired', 'source-gone'].includes(error?.kind)) {
           const offers = await ask(waiting);
           if (offers.length) await takeOffers(run.id, offers).catch(() => {});
         }

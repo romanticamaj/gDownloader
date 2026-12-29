@@ -657,11 +657,11 @@ test('a fresh address that is another video, or the same video cut differently, 
   await assert.rejects(() => w.engine.offer(done, fresh(right.url)), /not waiting/);
 });
 
-test('a stated deadline is checked when the download starts: past it, with nobody to ask, no request is sent; with a page to ask, the fresh source is used', async () => {
+test('a stated deadline is checked when the download starts: past it no request is sent on the dead source; a page is asked only by a download that has saved parts to prove the answer with', async () => {
   const asked = [];
   const net = fakeNet();
-  const renewed = hls(net, 'late/sigNEW', 4);
-  const w = await world({ net, limits: { maxActiveJobs: 1 }, refresh: async (job) => { asked.push(job.id); return job.title === 'Video with-page' ? fresh(renewed.url) : null; } });
+  const renewed = hls(net, 'half/sigNEW', 6);
+  const w = await world({ net, limits: { maxActiveJobs: 1 }, refresh: async (job) => { asked.push(job.id); return fresh(renewed.url); } });
   const blocker = hls(w.net, 'first', 3);
   const gate = w.net.gate(/\/first\/seg-/);
   const dead = hls(w.net, 'late/sigOLD', 4);
@@ -680,11 +680,28 @@ test('a stated deadline is checked when the download starts: past it, with nobod
   gate.release();
   await w.engine.settled();
   assert.deepEqual(why(w, alone), ['waiting', 'source', 'expired']);
+  assert.deepEqual(why(w, paged), ['waiting', 'source', 'expired'], 'nothing saved yet: whatever the page showed could not be told from another video');
   assert.equal(w.net.log.filter((entry) => entry.url.startsWith(dead.base)).length, 0, 'nothing was asked of the dead address');
-  assert.deepEqual([w.job(paged).state, w.job(paged).receipt.sha, w.job(paged).candidate.url], ['completed', renewed.expected, renewed.url]);
-  assert.deepEqual(asked, [paged], 'only the job with a page behind it could ask, and asked once');
+  assert.deepEqual(asked, [], 'and the page was not asked');
   assert.equal(w.state(guessed), 'completed', 'a deadline nobody with standing stated is not a deadline');
-  assert.equal(w.job(paged).candidate.lease.expiresAt, null, 'the fresh source came without a stated deadline, so none is kept');
+
+  // A download with saved parts, paused across its deadline: the page is asked first, the answer is proved, and it goes on.
+  const half = hls(w.net, 'half/sigOLD', 6);
+  const hold = w.net.gate(/\/half\/sigOLD\/seg-[3-5]\.ts$/);
+  const soon = w.time() + 600000;
+  const id = (await w.engine.enqueue(request('half', half.url, { videoKey: 'v3', candidate: { expiresAt: soon, expiryAuthority: 'manifest', tabId: 4, documentId: 'DOC' } }))).job.id;
+  await until(async () => w.state(id) === 'downloading' && (w.engine.progress(id)?.units.done ?? 0) >= 3, 'three parts');
+  await w.engine.command(id, 'pause');
+  hold.release();
+  await w.engine.settled();
+  w.advance(3600000);
+  w.net.clear();
+  await w.engine.command(id, 'resume');
+  await w.engine.settled();
+  assert.deepEqual([w.job(id).state, w.job(id).receipt.sha, w.job(id).candidate.url], ['completed', half.expected, renewed.url]);
+  assert.deepEqual(asked, [id], 'asked once, before any request');
+  assert.equal(w.net.log.filter((entry) => entry.url.startsWith(half.base)).length, 0, 'the expired address was not tried first');
+  assert.equal(w.job(id).candidate.lease.expiresAt, null, 'the fresh source came without a stated deadline, so none is kept');
 });
 
 test('refused in the middle with a page to ask: a fresh source is fetched and the download goes on by itself; asking is bounded, and a page with nothing new leaves the job waiting', async () => {
@@ -731,4 +748,39 @@ test('refused in the middle with a page to ask: a fresh source is fetched and th
   const lonely = (await w.engine.enqueue(request('p', bare.url))).job.id;
   await w.engine.settled();
   assert.deepEqual([why(w, lonely), asked.length], [['waiting', 'source', 'access-denied'], 0]);
+});
+
+test('with nothing saved there is nothing to compare: no source is attached, nothing is asked of it, and the row says to add the video again', async () => {
+  const asked = [];
+  const w = await world({ refresh: async (job) => { asked.push(job.id); return fresh('https://site.example/u/sig2/index.m3u8'); } });
+  const old = hls(w.net, 'u/sig1', 5);
+  const same = hls(w.net, 'u/sig2', 5);
+  // Refused from the first part on: the job has its layout but not one saved part.
+  for (let n = 0; n < 20; n += 1) w.net.fail(/\/u\/sig1\/seg-\d\.ts$/, { status: 403 });
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('u', old.url, { candidate: { tabId: 4, documentId: 'DOC' } }))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([why(w, id), w.job(id).phase], [['waiting', 'source', 'access-denied'], 'downloading']);
+  assert.equal((await (await openStage(w.root, id)).reconcile()).kept, 0);
+  assert.deepEqual(asked, [], 'the page is not asked by itself for a job that could not check the answer');
+  // The same layout proves nothing: another video cut the same way has it too. Not one or several, however they are described.
+  for (const offer of [fresh(same.url), fresh(same.url, { place: true }), [fresh(same.url), fresh(old.url)]]) {
+    w.net.clear();
+    await w.engine.offer(id, offer);
+    await w.engine.settled();
+    assert.deepEqual(why(w, id), ['waiting', 'source', 'nothing-saved']);
+    assert.equal(w.net.log.length, 0, 'the offered address is not even read');
+    assert.equal(w.job(id).candidate.url, old.url);
+  }
+
+  // The same holds for a job that never got as far as reading its playlist.
+  const gone = hls(w.net, 'v/sig1', 3);
+  const back = hls(w.net, 'v/sig2', 3);
+  w.net.fail(/\/v\/sig1\/index\.m3u8$/, { status: 403 });
+  const early = (await w.engine.enqueue(request('v', gone.url))).job.id;
+  await w.engine.settled();
+  assert.deepEqual([why(w, early), w.job(early).phase], [['waiting', 'source', 'access-denied'], 'resolving']);
+  await w.engine.offer(early, fresh(back.url));
+  await w.engine.settled();
+  assert.deepEqual([why(w, early), w.job(early).candidate.url], [['waiting', 'source', 'nothing-saved'], gone.url]);
 });

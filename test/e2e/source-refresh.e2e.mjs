@@ -141,3 +141,49 @@ test('the page now shows other content under the same layout: it is not attached
     assert.deepEqual(unexpected(w.ext.problems), []);
   } finally { await w.close(); }
 });
+
+test('the link dies before anything is saved: nothing can be compared, so no source is attached, not even the one playing where the video was', { skip }, async () => {
+  const w = await world();
+  try {
+    const media = w.site.mount('stream', path.join(w.fx.root, 'hls-ts'), { token: true, tokenAt: 'above-segments' });
+    // A second video further down the page, cut the same way, under a link that keeps working.
+    const second = w.site.mount('second', path.join(w.fx.root, 'hls-ts'));
+    w.site.page('lesson', `${PLAYER}<video id="b" muted></video><script>
+      window.playSecond = async (url) => { document.getElementById('b').src = URL.createObjectURL(new MediaSource()); await (await fetch(url)).text(); };
+    </script>`, { title: 'Lesson 9' });
+    const page = await w.ext.context.newPage();
+    await page.goto(w.site.url('/p/lesson'), { waitUntil: 'domcontentloaded' });
+    await page.evaluate((url) => window.play(url), media.url('index.m3u8'));
+    const tabId = await w.ext.tabId(w.app, page);
+    const panel = await w.ext.context.newPage();
+    await panel.goto(w.ext.url(`panel.html?tab=${tabId}`));
+    await panel.locator('#panel[data-settled="true"]').waitFor();
+    const old = media.token;
+    media.rotate();
+    await panel.locator('button[data-action="download"]').first().click();
+    const stopped = await eventually(async () => (await w.jobs())[0] ?? null, (job) => job?.state === 'waiting' || job?.state === 'completed', 30000);
+    assert.deepEqual([stopped.state, stopped.reason, stopped.detail, stopped.phase], ['waiting', 'source', 'access-denied', 'resolving']);
+    await panel.close();
+
+    // The page is loaded again and the other video plays. (Before this rule the other video was attached here:
+    // after a reload it is the first element to play and so carries the number the first video had.)
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    w.site.clearRequests();
+    await page.evaluate((url) => window.playSecond(url), second.url('low.m3u8'));
+    const refused = await eventually(async () => (await w.jobs())[0], (job) => job.detail === 'nothing-saved' || job.state === 'completed', 20000);
+    assert.deepEqual([refused.state, refused.reason, refused.detail], ['waiting', 'source', 'nothing-saved']);
+    assert.ok(refused.candidate.url.includes(old), 'the job keeps its own source');
+    // Then the video itself plays again, where it was: still nothing to tell it by.
+    await page.evaluate((url) => window.play(url), media.url('index.m3u8'));
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    const still = (await w.jobs())[0];
+    assert.deepEqual([still.state, still.detail, still.candidate.url.includes(old)], ['waiting', 'nothing-saved', true]);
+    assert.equal(w.site.requestsFor(/\.ts$/).length, 0, 'no part of either video was fetched for it');
+    await w.app.bringToFront();
+    const row = w.row(still.id);
+    assert.match(await row.textContent(), /before any part was saved/);
+    assert.equal(await row.locator('button[data-action="resolve-wait"]').textContent(), 'Reopen the page');
+    assert.equal(await row.locator('button[data-action="restart"]').count(), 0, 'starting over would ask the dead link again');
+    assert.deepEqual(unexpected(w.ext.problems), []);
+  } finally { await w.close(); }
+});

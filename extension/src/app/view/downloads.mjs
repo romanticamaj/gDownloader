@@ -102,7 +102,7 @@ function jobRow(job, progress, t, act, locale) {
   const done = FINISHED.includes(job.state);
   const note = job.state === 'waiting'
     ? h('div', { class: 'job-note', data: { tone: 'attention' } },
-        h('p', {}, waitText(job, '', t), job.reason === 'source' ? h('small', {}, t('wait.source.help')) : null),
+        h('p', {}, waitText(job, '', t), job.reason === 'source' && job.detail !== 'nothing-saved' ? h('small', {}, t('wait.source.help')) : null),
         button(waitText(job, '.action', t), { kind: 'primary', action: 'resolve-wait', on: () => act('resolve-wait', { id: job.id, reason: job.reason }) }))
     : job.state === 'failed' ? h('div', { class: 'job-note', data: { tone: 'bad' } }, h('p', {}, failureText(job, t))) : null;
   const gone = job.state === 'completed' && job.file === 'missing';

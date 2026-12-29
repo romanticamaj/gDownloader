@@ -4,6 +4,7 @@
 // signing in and pressing play are the user's, in the page.
 import { offersFor, samePage } from '../core/reattach.mjs';
 
+const AT_ONCE = 4;
 const isWeb = (address) => /^https?:\/\//i.test(address ?? '');
 
 /**
@@ -27,7 +28,7 @@ export function createSourceWatch({ listJobs, tabs, resolve, offer }) {
     for (const tab of await openTabs(job.pageUrl)) {
       for (const candidate of offersFor(job, await look(tab.id, cache), tab.id)) if (!offers.some((item) => item.url === candidate.url)) offers.push(candidate);
     }
-    return offers.slice(0, 4);
+    return offers;
   }
 
   return {
@@ -42,7 +43,8 @@ export function createSourceWatch({ listJobs, tabs, resolve, offer }) {
         const cache = new Map();
         for (const job of waiting) {
           const mark = (candidate) => `${job.id}|${job.phase}|${candidate.url}`;
-          const fresh = (await find(job, cache)).filter((candidate) => !tried.has(mark(candidate)));
+          // Four at a time; a page with more gets the rest on the next look.
+          const fresh = (await find(job, cache)).filter((candidate) => !tried.has(mark(candidate))).slice(0, AT_ONCE);
           if (!fresh.length) continue;
           for (const candidate of fresh) tried.add(mark(candidate));
           await offer(job.id, fresh).catch(() => {});

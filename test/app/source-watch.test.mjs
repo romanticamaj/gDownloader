@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { createSourceWatch } from '../../extension/src/app/source-watch.mjs';
 
 const PAGE = 'https://site.example/watch?v=7';
-const waiting = (id, extra = {}) => ({ id, state: 'waiting', reason: 'source', detail: 'access-denied', phase: 'downloading', pageUrl: PAGE, videoKey: '0:OLD:v1',
+const waiting = (id, extra = {}) => ({ id, state: 'waiting', reason: 'source', detail: 'access-denied', phase: 'downloading', pageUrl: PAGE, videoKey: '0:OLD:v1:1',
   candidate: { url: `https://cdn.example/old/${id}.m3u8`, kind: 'hls', tabId: 3, documentId: 'OLD' }, ...extra });
-const shows = (url, doc = 'NEW') => ({ ok: true, videos: [{ key: `0:${doc}:v1`, frameUrl: PAGE, documentId: doc, state: 'ready', options: [{ url, kind: 'hls', evidence: 'observed', witness: 'browser' }] }] });
+const shows = (url, doc = 'NEW') => ({ ok: true, videos: [{ key: `0:${doc}:v1:2`, frameUrl: PAGE, documentId: doc, state: 'ready', options: [{ url, kind: 'hls', evidence: 'observed', witness: 'browser' }] }] });
 
 function setup({ jobs, tabs, pages }) {
   const looked = [];
@@ -70,15 +70,17 @@ test('an address that was refused as another video is not offered again, but one
   assert.equal(s.offered.length, 3, 'after starting over, the page\'s video may be taken from the beginning');
 });
 
-test('two downloads from one page: the page is read once, and each is offered what is in its own place', async () => {
-  const page = { ok: true, videos: [
-    { key: '0:NEW:v1', frameUrl: PAGE, documentId: 'NEW', state: 'ready', options: [{ url: 'https://cdn.example/new/one.m3u8', kind: 'hls', evidence: 'observed' }] },
-    { key: '0:NEW:v2', frameUrl: PAGE, documentId: 'NEW', state: 'ready', options: [{ url: 'https://cdn.example/new/two.m3u8', kind: 'hls', evidence: 'observed' }] },
-  ] };
-  const s = setup({ jobs: [waiting('j1'), waiting('j2', { videoKey: '0:OLD:v2' })], tabs: [{ id: 9, url: PAGE, status: 'complete' }], pages: { 9: page } });
+test('two downloads from one page: the page is read once and both are offered what it shows; more than four candidates are offered four at a time', async () => {
+  const video = (n) => ({ key: `0:NEW:v${n}:1`, frameUrl: PAGE, documentId: 'NEW', state: 'ready', options: [{ url: `https://cdn.example/new/${n}.m3u8`, kind: 'hls', evidence: 'observed' }] });
+  const s = setup({ jobs: [waiting('j1'), waiting('j2', { videoKey: '0:OLD:v2:1' })], tabs: [{ id: 9, url: PAGE, status: 'complete' }], pages: { 9: { ok: true, videos: [1, 2, 3, 4, 5, 6].map(video) } } });
   await s.watch.tick();
   assert.deepEqual(s.looked, [9]);
-  assert.deepEqual(s.offered.map(([id, offers]) => [id, offers[0][0]]), [['j1', 'https://cdn.example/new/one.m3u8'], ['j2', 'https://cdn.example/new/two.m3u8']]);
+  const urls = (id) => s.offered.filter(([job]) => job === id).map(([, offers]) => offers.map((offer) => offer[0].match(/(\d)\.m3u8/)[1]).join(''));
+  assert.deepEqual([urls('j1'), urls('j2')], [['1234'], ['1234']]);
+  await s.watch.tick();
+  assert.deepEqual([urls('j1'), urls('j2')], [['1234', '56'], ['1234', '56']], 'the rest follow on the next look');
+  await s.watch.tick();
+  assert.equal(s.offered.length, 4);
 });
 
 test('asked for one job directly, it answers with what the open page shows now, or nothing', async () => {
