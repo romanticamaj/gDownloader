@@ -24,7 +24,7 @@ import { listStages, openStage, removeStage } from './stage-store.mjs';
 import { createTransport } from './transport.mjs';
 
 const MAX_WHOLE_FILE_BYTES = 2 ** 40;
-const COMMANDS = ['pause', 'resume', 'retry', 'restart', 'cancel', 'remove'];
+const COMMANDS = ['pause', 'resume', 'retry', 'restart', 'cancel', 'remove', 'move-up', 'move-down'];
 const CONTAINERS = ['mp4', 'webm', 'mkv', 'mov', 'm4a', 'mp3'];
 const urlOf = (resource) => (typeof resource === 'string' ? resource : resource.url);
 const problem = (kind, extra = {}) => Object.assign(new Error(kind), { kind }, extra);
@@ -408,6 +408,19 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
       if (type === 'resume' || type === 'retry') await apply(id, { type: 'resume' });
       if (type === 'restart') await apply(id, { type: 'retry', restart: true });
       if (type === 'cancel') { await apply(id, { type: 'cancel' }); await endRun(id); await removeStage(root, id); }
+      if (type === 'move-up' || type === 'move-down') {
+        // Only a place in the queue can change: two queued neighbours trade their order.
+        const job = jobs.get(id);
+        if (!job) throw new Error('No such job');
+        if (job.state !== 'queued') throw new Error(`Cannot move a job that is ${job.state}`);
+        const queued = jobs.list().filter((item) => item.state === 'queued');
+        const other = queued[queued.findIndex((item) => item.id === id) + (type === 'move-up' ? -1 : 1)];
+        if (other) {
+          const at = now();
+          await jobs.put({ ...job, order: other.order, updatedAt: at });
+          await jobs.put({ ...other, order: job.order, updatedAt: at });
+        }
+      }
       if (type === 'remove') {
         const job = jobs.get(id);
         if (!job) throw new Error('No such job');

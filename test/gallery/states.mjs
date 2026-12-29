@@ -3,7 +3,7 @@
 
 const d = (values, from = 'manifest') => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value, from }]));
 const range = (from, to) => Array.from({ length: to - from }, (_, index) => from + index);
-const job = (id, title, state, extra = {}) => ({ id, title, state, phase: 'downloading', pageUrl: 'https://learn.example/course/lesson-3', reason: null, detail: null, receipt: null,
+const job = (id, title, state, extra = {}) => ({ id, title, state, phase: 'downloading', pageUrl: 'https://learn.example/course/lesson-3', reason: null, detail: null, receipt: null, destinationLabel: 'Downloads/gDownloader',
   finishedAt: null, details: d({ container: 'mp4', width: 1920, height: 1080, frameRate: 30, duration: 14341, bytes: 1591000384 }), ...extra });
 
 export const HOSTILE_TITLE = '<img src=x onerror=alert(1)> Lesson & "notes"';
@@ -35,6 +35,7 @@ export const queue = {
 export const history = {
   jobs: [
     job('k', 'Lesson 2: Planning the download', 'completed', { finishedAt: Date.UTC(2026, 11, 28, 9, 30), receipt: { backend: 'downloads', label: 'Downloads/gDownloader/Lesson 2 - Planning the download.mp4', bytes: 1204000000 } }),
+    job('m', 'Recorded webinar', 'completed', { file: 'missing', finishedAt: Date.UTC(2026, 11, 27, 18, 40), receipt: { backend: 'downloads', label: 'Downloads/gDownloader/Recorded webinar.mp4', bytes: 412000000 } }),
     job('l', '期中複習 第 3 堂', 'completed', { finishedAt: Date.UTC(2026, 11, 27, 14, 5), receipt: { backend: 'directory', label: 'Courses/期中複習 第 3 堂.mp4', bytes: 688000000 } }),
     job('m', 'Old teaser', 'canceled', { finishedAt: Date.UTC(2026, 11, 26, 8, 0) }),
   ],

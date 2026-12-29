@@ -2,6 +2,7 @@
 import { cleanFolder, receiptLabel } from '../core/destination.mjs';
 import { loadDestination, saveDestination } from './destination-prefs.mjs';
 import { hostEngine } from './engine-host.mjs';
+import { fileState } from './receipt-check.mjs';
 import { loadPrefs, resolveMode, savePref } from './prefs.mjs';
 import { siteAccess, unwatchAllSites, unwatchSite, watchAllSites } from './site-access.mjs';
 import { renderApp } from './view/downloads.mjs';
@@ -11,7 +12,30 @@ const state = { jobs: [], progress: {}, settings: { editable: false, sites: [], 
 
 const host = await hostEngine({ chrome, root: await navigator.storage.getDirectory(), indexedDB, locks: navigator.locks,
   fetch: (...args) => fetch(...args), Request, spawn: () => new Worker('/src/app/assemble-worker.mjs', { type: 'module' }) });
-const shown = () => host.jobs.list().map((job) => (job.receipt ? { ...job, receipt: { ...job.receipt, label: receiptLabel(job.receipt) } } : job));
+// What the list adds to a stored job: where it will be saved, in words; and for a finished one, the place it was
+// saved and whether the file is still there.
+const files = new Map(); // job id -> 'present' | 'missing' | 'unknown'
+const folderNames = new Map(); // folder reference -> the folder's own name
+const placeOf = (destination) => (destination.backend === 'downloads' ? ['Downloads', destination.folder].filter(Boolean).join('/')
+  : destination.backend === 'directory' ? folderNames.get(destination.ref) ?? null : null);
+const shown = () => host.jobs.list().map((job) => ({ ...job, destinationLabel: placeOf(job.destination), file: files.get(job.id) ?? null,
+  ...(job.receipt ? { receipt: { ...job.receipt, label: receiptLabel(job.receipt) } } : {}) }));
+// Asked once per finished download and again when Chrome reports a change. Asking makes Chrome look; it may answer on the next ask.
+async function checkFiles({ again = false } = {}) {
+  let changed = false;
+  for (const job of host.jobs.list()) {
+    if (job.state !== 'completed' || (files.has(job.id) && !again)) continue;
+    const state = await fileState({ chrome, handles: host.handles }, job.receipt);
+    if (files.get(job.id) !== state) { files.set(job.id, state); changed = true; }
+  }
+  if (changed) render();
+}
+let watchingFiles = false;
+function watchFiles() {
+  if (watchingFiles || !chrome.downloads) return;
+  watchingFiles = true;
+  chrome.downloads.onChanged.addListener((delta) => { if (delta.exists) checkFiles({ again: true }); });
+}
 
 async function readSites() {
   const { all, sites } = await siteAccess(chrome);
@@ -31,6 +55,7 @@ async function readDestination() {
   const folders = await host.handles.list();
   const ref = destination.backend === 'directory' ? destination.ref : state.settings.folderRef ?? folders.at(-1)?.ref ?? null;
   const handle = ref ? await host.handles.get(ref) : null;
+  for (const folder of folders) folderNames.set(folder.ref, folder.name);
   Object.assign(state.settings, { destinationEditable: true, destination: destination.backend === 'directory' && handle ? 'folder' : 'downloads',
     subfolder: destination.backend === 'downloads' ? destination.folder : state.settings.subfolder ?? '',
     folderRef: handle ? ref : null, folderLabel: handle?.name ?? null,
@@ -90,7 +115,9 @@ function render({ focus = false } = {}) {
     if (action === 'unwatch') await changeSites(() => unwatchSite(chrome, detail.host));
     if (action === 'unwatch-all') await changeSites(() => unwatchAllSites(chrome));
     if (action === 'watch-all') await changeSites(() => watchAllSites(chrome));
-    if (['pause', 'resume', 'retry', 'restart', 'cancel', 'remove'].includes(action)) await host.command(detail.id, action).catch(() => {});
+    if (['pause', 'resume', 'retry', 'restart', 'cancel', 'remove', 'move-up', 'move-down'].includes(action)) await host.command(detail.id, action).catch(() => {});
+    // Removing entries removes the record and any leftover parts; the saved files are not touched.
+    if (action === 'clear-history') for (const job of host.jobs.list()) if (['completed', 'canceled'].includes(job.state)) await host.command(job.id, 'remove').catch(() => {});
     if (action === 'resolve-wait') await resolveWait(detail.id);
     if (action === 'reveal') { const receipt = host.jobs.get(detail.id)?.receipt; if (receipt?.backend === 'downloads') await chrome.downloads?.show(receipt.downloadId); }
     if (action === 'open-page') { const url = host.jobs.get(detail.id)?.pageUrl; if (isWeb(url)) await chrome.tabs.create({ url }); }
@@ -120,10 +147,16 @@ async function chooseFolder() {
 addEventListener('hashchange', () => render({ focus: true }));
 addEventListener('pagehide', () => host.stop());
 dark.addEventListener('change', () => render());
-host.jobs.subscribe(() => render());
+host.jobs.subscribe(() => { render(); checkFiles(); });
 const sitesChanged = () => readSites().then(() => render());
 chrome.permissions.onAdded.addListener(sitesChanged);
 chrome.permissions.onRemoved.addListener(sitesChanged);
 chrome.storage.local.onChanged.addListener((changes) => { if ('destination.default' in changes) readDestination().then(() => render()); });
 await Promise.all([readSites(), readDestination()]);
 render();
+watchFiles();
+chrome.permissions.onAdded.addListener(watchFiles);
+// Chrome looks whether a file still exists only when asked, at most once in about ten seconds (measured), and
+// reports what it found afterwards. So the question is repeated while this page is in view.
+await checkFiles();
+setInterval(() => { if (document.visibilityState === 'visible') checkFiles({ again: true }); }, 11000);

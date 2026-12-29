@@ -23,6 +23,8 @@ function progressText(progress, t) {
 
 function failureText(job, t) {
   if (job.reason === 'unsupported') return t('fail.unsupported', { reason: hasString(`reason.${job.detail}`) ? t(`reason.${job.detail}`) : String(job.detail ?? '') });
+  const exact = `fail.${job.reason}.${job.detail}`;
+  if (typeof job.detail === 'string' && /^[a-z-]+$/.test(job.detail) && hasString(exact)) return t(exact);
   return hasString(`fail.${job.reason}`) ? t(`fail.${job.reason}`, { detail: job.detail ?? '' }) : t('state.failed');
 }
 
@@ -34,12 +36,15 @@ function waitText(job, suffix, t) {
 
 function actionsFor(job, t, act) {
   const b = (label, action, kind = 'quiet') => button(t(label), { kind, action, on: () => act(action, { id: job.id }) });
+  const move = (label, action, atEnd) => button(t(label), { kind: 'quiet', action, disabled: atEnd !== false, on: () => act(action, { id: job.id }) });
   switch (job.state) {
     case 'paused': return [b('action.resume', 'resume', ''), b('action.cancel', 'cancel')];
     case 'waiting': return [b('action.cancel', 'cancel')];
     case 'failed': return [job.reason === 'unsupported' ? null : RESTART.includes(job.reason) ? b('action.restart', 'restart', '') : b('action.retry', 'retry', ''), b('action.remove', 'remove')];
-    // Chrome can show a file it saved itself; a folder the user chose is only known here by name.
-    case 'completed': return [job.receipt?.backend === 'downloads' ? b('action.reveal', 'reveal', '') : null, b('action.openPage', 'open-page'), b('action.remove', 'remove')];
+    // Chrome can show a file it saved itself, while it is still there; a folder the user chose is only known here by name.
+    case 'completed': return [job.receipt?.backend === 'downloads' && job.file !== 'missing' ? b('action.reveal', 'reveal', '') : null, b('action.openPage', 'open-page'), b('action.remove', 'remove')];
+    // A place in the line can be traded with a neighbour.
+    case 'queued': return [move('action.moveUp', 'move-up', job.line?.first), move('action.moveDown', 'move-down', job.line?.last), b('action.pause', 'pause'), b('action.cancel', 'cancel')];
     case 'canceled': return [b('action.remove', 'remove')];
     default: return [b('action.pause', 'pause'), b('action.cancel', 'cancel')];
   }
@@ -55,18 +60,27 @@ function jobRow(job, progress, t, act, locale) {
         h('p', {}, waitText(job, '', t), job.reason === 'source' ? h('small', {}, t('wait.source.help')) : null),
         button(waitText(job, '.action', t), { kind: 'primary', action: 'resolve-wait', on: () => act('resolve-wait', { id: job.id, reason: job.reason }) }))
     : job.state === 'failed' ? h('div', { class: 'job-note', data: { tone: 'bad' } }, h('p', {}, failureText(job, t))) : null;
-  return h('li', { class: 'job', data: { state: job.state, id: job.id } },
+  const gone = job.state === 'completed' && job.file === 'missing';
+  let host = null;
+  try { host = /^https?:$/.test(new URL(job.pageUrl).protocol) ? new URL(job.pageUrl).host : null; } catch { /* no usable address */ }
+  return h('li', { class: 'job', data: { state: job.state, id: job.id, file: job.file ?? null } },
     h('h3', { class: 'job-title' }, job.title),
     h('div', { class: 'job-actions' }, actionsFor(job, t, act)),
     done ? null : rail(progress, { tone, busy: BUSY.includes(job.state), label: t('rail.label', { percent: Math.round((fraction ?? 0) * 100) }) }),
     h('div', { class: 'job-line' },
-      status(job.state, t(`state.${job.state}`, { container })),
+      // A file moved afterwards is a finished download whose file is elsewhere, not a failure.
+      gone ? status('canceled', t('state.moved'), 'idle') : status(job.state, t(`state.${job.state}`, { container })),
       facts(job.details, t),
       done
         ? [job.receipt?.bytes ? h('span', { class: 'num' }, formatBytes(job.receipt.bytes)) : null,
            job.finishedAt ? h('span', { class: 'num push' }, new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(job.finishedAt)) : null]
         : progressText(progress, t).map((text, index) => h('span', { class: index === 0 ? 'num push' : 'num' }, text))),
     job.receipt?.label ? h('p', { class: 'job-line path' }, job.receipt.label) : null,
+    gone ? h('p', { class: 'job-line path' }, t('history.missing')) : null,
+    // Where an unfinished download comes from and where it will be saved.
+    done ? null : h('p', { class: 'job-line path' },
+      host ? button(host, { kind: 'quiet', action: 'open-page', on: () => act('open-page', { id: job.id }) }) : null,
+      job.destinationLabel ? h('span', { class: 'job-dest' }, t('job.destination', { place: job.destinationLabel })) : null),
     note);
 }
 
@@ -75,10 +89,12 @@ const empty = (title, body) => h('div', { class: 'empty' }, h('h3', {}, title), 
 function queueView(model, t, act, locale) {
   const jobs = model.jobs.filter((job) => !FINISHED.includes(job.state));
   const count = (states) => jobs.filter((job) => states.includes(job.state)).length;
+  const queued = jobs.filter((job) => job.state === 'queued');
+  const inLine = (job) => (job.state === 'queued' ? { ...job, line: { first: queued[0] === job, last: queued.at(-1) === job } } : job);
   return [
     h('div', { class: 'view-head' }, h('h2', {}, t('queue.title')),
       jobs.length ? h('p', {}, t('queue.summary', { active: count(BUSY), waiting: count(['waiting']), queued: count(['queued']) })) : null),
-    jobs.length ? h('ul', { class: 'jobs' }, jobs.map((job) => jobRow(job, model.progress?.[job.id], t, act, locale))) : empty(t('queue.empty.title'), t('queue.empty.body')),
+    jobs.length ? h('ul', { class: 'jobs' }, jobs.map((job) => jobRow(inLine(job), model.progress?.[job.id], t, act, locale))) : empty(t('queue.empty.title'), t('queue.empty.body')),
   ];
 }
 

@@ -69,9 +69,10 @@ test('the queue says each state in a glyph and a word, and the rail maps what is
     assert.match(a.text, /2\.5 MB\/s, about 6:25 left/);
     assert.match(a.text, /410 parts kept from before/);
     assert.match(a.text, /1920×1080/);
-    assert.deepEqual(a.buttons, ['Pause', 'Cancel']);
+    assert.deepEqual(a.buttons, ['Pause', 'Cancel', 'learn.example'], 'its controls, and the page it came from');
+    assert.match(a.text, /Saves to Downloads\/gDownloader/);
     assert.ok(b.buttons.includes('Reopen the page') && /expired or was refused/.test(b.text));
-    assert.deepEqual(d.buttons, ['Continue', 'Cancel']);
+    assert.deepEqual(d.buttons, ['Continue', 'Cancel', 'learn.example']);
     assert.match(d.rail, /37%/);
     assert.ok(f.buttons.includes('Start again') && /different video/.test(f.text));
     assert.ok(/protected by DRM/.test(g.text) && !g.buttons.includes('Try again') && !g.buttons.includes('Start again'));

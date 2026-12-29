@@ -506,3 +506,29 @@ test('a download request names one of the two destinations, cleaned; a path or a
   gate.release();
   engine.stop();
 });
+
+test('queued downloads can be moved up and down; the order decides which starts next, and nothing else can be moved', async () => {
+  const w = await world({ limits: { maxActiveJobs: 1 } });
+  const media = ['j1', 'j2', 'j3', 'j4'].map((tag) => hls(w.net, tag, 2));
+  const gate = w.net.gate(/j1\/seg-0/);
+  await w.engine.start();
+  for (const [index, tag] of ['j1', 'j2', 'j3', 'j4'].entries()) await w.engine.enqueue(request(tag, media[index].url));
+  await until(() => w.state('job1') === 'downloading', 'the first to run');
+  const queued = () => w.jobs.list().filter((job) => job.state === 'queued').map((job) => job.id);
+  assert.deepEqual(queued(), ['job2', 'job3', 'job4']);
+  await w.engine.command('job4', 'move-up');
+  assert.deepEqual(queued(), ['job2', 'job4', 'job3']);
+  await w.engine.command('job4', 'move-up');
+  assert.deepEqual(queued(), ['job4', 'job2', 'job3']);
+  await w.engine.command('job4', 'move-up'); // already first among the queued: stays
+  assert.deepEqual(queued(), ['job4', 'job2', 'job3']);
+  await w.engine.command('job4', 'move-down');
+  await w.engine.command('job3', 'move-down'); // already last: stays
+  assert.deepEqual(queued(), ['job2', 'job4', 'job3']);
+  await assert.rejects(() => w.engine.command('job1', 'move-up'), /Cannot move/, 'a running download has no place in the queue to change');
+  await assert.rejects(() => w.engine.command('nope', 'move-up'), /No such job/);
+  gate.release();
+  await w.engine.settled();
+  const finished = w.jobs.list().sort((a, b) => a.finishedAt - b.finishedAt).map((job) => job.id);
+  assert.deepEqual(finished, ['job1', 'job2', 'job4', 'job3'], 'they ran in the order they were left in');
+});
