@@ -13,6 +13,9 @@ test('a download request carries the video, the source and quality chosen, the t
     candidate: { url: option.url, kind: 'hls', frameUrl: 'https://site.example/embed', evidence: 'observed', witness: 'browser', variant: '720', maxHeight: 720, tabId: 7, documentId: 'DOC1' } });
   const file = downloadRequest({ tab: { id: 7, url: 'https://site.example/' }, video, option: { url: 'https://site.example/a.mp4', kind: 'file', evidence: 'declared' }, described: { variant: null, variants: [], details: {} }, fileName: 'a.mp4', destination: { backend: 'directory', ref: 'dir-1' } });
   assert.deepEqual([file.candidate.variant, file.candidate.maxHeight, file.candidate.witness], [null, null, 'browser']);
+  assert.equal(request.estimate, undefined, 'no size was estimated');
+  const sized = downloadRequest({ tab: { id: 7, url: 'https://site.example/' }, video, option, described: { ...described, estimate: { bytes: 5000, low: 4000, high: 6000, from: 'sampled' } }, fileName: 'a.mp4', destination: { backend: 'downloads', folder: '' } });
+  assert.deepEqual(sized.estimate, { bytes: 5000, low: 4000, high: 6000 }, 'the size the panel showed goes with the request');
 });
 
 function fakeChrome(answers) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listStages, openStage, removeStage } from '../../extension/src/app/stage-store.mjs';
+import { listStages, openStage, removeStage, stagedProgress } from '../../extension/src/app/stage-store.mjs';
 import { fakeDirectory } from '../helpers/fake-opfs.mjs';
 
 const bytes = (n, fill = 1) => new Uint8Array(n).fill(fill);
@@ -179,4 +179,32 @@ test('the sizes of the staged parts are listed in order, for reading them as one
   await holed.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(4)));
   await holed.write({ track: 0, unit: 2, epoch: 1 }, chunks(bytes(4)));
   assert.throws(() => holed.sizes(), /missing/);
+});
+
+test('what a job has on disk can be read without opening it for writing, and without creating anything', async () => {
+  const root = fakeDirectory();
+  assert.equal(await stagedProgress(root, 'job-1'), null, 'nothing staged');
+  assert.deepEqual(await listStages(root), [], 'asking created nothing');
+  const stage = await begin(root);
+  await stage.putNote('layout', { tracks: [{ kind: 'video', units: 4 }, { kind: 'audio', units: 3 }] });
+  await stage.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(1000)));
+  await stage.write({ track: 0, unit: 2, epoch: 1 }, chunks(bytes(500)));
+  await stage.write({ track: 1, unit: 1, epoch: 1 }, chunks(bytes(10)));
+  // The answer is the last checkpoint; a job that stops makes one.
+  await stage.checkpoint();
+  // Parts are numbered in one row across tracks, as the engine reports them.
+  assert.deepEqual(await stagedProgress(root, 'job-1'), { units: { done: 3, total: 7 }, parts: [0, 2, 5], bytes: 1510 });
+  assert.equal(await stagedProgress(root, '../job-1'), null, 'a name that is not a job id is not looked up');
+  // Without the note that says how many parts there are, no row can be drawn: nothing is claimed.
+  const bare = await begin(root, 'job-2');
+  await bare.write({ track: 0, unit: 0, epoch: 1 }, chunks(bytes(10)));
+  await bare.checkpoint();
+  assert.equal(await stagedProgress(root, 'job-2'), null);
+  // A part numbered beyond what the layout says is not counted.
+  const odd = await begin(root, 'job-3');
+  await odd.putNote('layout', { tracks: [{ kind: 'video', units: 2 }] });
+  await odd.write({ track: 0, unit: 1, epoch: 1 }, chunks(bytes(10)));
+  await odd.write({ track: 0, unit: 5, epoch: 1 }, chunks(bytes(10)));
+  await odd.checkpoint();
+  assert.deepEqual(await stagedProgress(root, 'job-3'), { units: { done: 1, total: 2 }, parts: [1], bytes: 10 });
 });

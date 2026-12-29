@@ -14,7 +14,7 @@ export const queue = {
     job('b', '期中複習 第 4 堂：串流與分段', 'waiting', { reason: 'source' }),
     job('c', 'Conference keynote 2026', 'assembling', { phase: 'assembling' }),
     job('d', 'Interview, full recording', 'paused', { details: d({ container: 'mp4', height: 720, duration: 3725 }) }),
-    job('e', 'Workshop recording', 'queued', { details: d({ container: 'mp4' }, 'element') }),
+    job('e', 'Workshop recording', 'queued', { details: d({ container: 'mp4' }, 'element'), estimate: { bytes: 640000000, low: 560000000, high: 720000000 } }),
     job('f', 'Trailer', 'failed', { reason: 'content-changed' }),
     job('g', 'Members stream', 'failed', { reason: 'unsupported', detail: 'protected' }),
     job('h', HOSTILE_TITLE, 'resolving', { phase: 'resolving', details: null }),
@@ -24,7 +24,7 @@ export const queue = {
   progress: {
     a: { units: { total: 1196, done: [...range(0, 410), ...range(520, 549)] }, bytes: { done: 583008256, total: 1591000384 }, rate: 2621440, etaSeconds: 385, kept: 410 },
     b: { units: { total: 600, done: range(0, 232) }, bytes: { done: 310000000, total: null }, rate: null, etaSeconds: null, kept: 0 },
-    c: { units: { total: 300, done: range(0, 300) }, bytes: { done: 801000000, total: 801000000 }, rate: null, etaSeconds: null, kept: 0 },
+    c: { units: { total: 300, done: range(0, 300) }, bytes: { done: 801000000, total: 801000000 }, rate: null, etaSeconds: null, kept: 0, convert: 0.62 },
     d: { units: null, bytes: { done: 120000000, total: 325058560 }, rate: null, etaSeconds: null, kept: 0 },
     f: { units: { total: 90, done: range(0, 31) }, bytes: { done: 20000000, total: null }, rate: null, etaSeconds: null, kept: 0 },
     i: { units: { total: 800, done: range(0, 640) }, bytes: { done: 900000000, total: 1120000000 }, rate: null, etaSeconds: null, kept: 0 },

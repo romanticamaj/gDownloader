@@ -10,12 +10,27 @@ const FINISHED = ['completed', 'canceled'];
 const BUSY = ['resolving', 'downloading', 'assembling', 'exporting'];
 const RESTART = ['content-changed', 'layout-changed', 'no-range'];
 
-function progressText(progress, t) {
-  if (!progress) return [];
+// The size estimated before the download was asked for, for as long as the true total is not known.
+function sizeText(job, done, t) {
+  const guess = job.estimate;
+  if (!guess || done > guess.high) return t('progress.bytesUnknown', { done: formatBytes(done) });
+  return guess.low === guess.high ? t('progress.bytesAbout', { done: formatBytes(done), size: formatBytes(guess.bytes) })
+    : t('progress.bytesRange', { done: formatBytes(done), low: formatBytes(guess.low), high: formatBytes(guess.high) });
+}
+
+function progressText(job, progress, t) {
+  // Not begun: only what was estimated beforehand can be said, and it is said as an estimate.
+  if (!progress) {
+    const guess = job.estimate;
+    if (!guess) return [];
+    return [guess.low === guess.high ? t('detail.estimate', { size: formatBytes(guess.bytes) }) : t('progress.sizeRange', { low: formatBytes(guess.low), high: formatBytes(guess.high) })];
+  }
   const { units, bytes, rate, etaSeconds, kept } = progress;
+  // While the file is being rewrapped the parts are all there; what moves is the conversion.
+  if (job.state === 'assembling') return typeof progress.convert === 'number' ? [t('progress.convert', { percent: Math.round(progress.convert * 100) })] : [];
   return [
     units && t('progress.segments', { done: units.done.length, total: units.total }),
-    bytes && (bytes.total ? t('progress.bytes', { done: formatBytes(bytes.done), total: formatBytes(bytes.total) }) : t('progress.bytesUnknown', { done: formatBytes(bytes.done) })),
+    bytes && (bytes.total ? t('progress.bytes', { done: formatBytes(bytes.done), total: formatBytes(bytes.total) }) : sizeText(job, bytes.done, t)),
     rate && (etaSeconds ? t('progress.rate', { rate: formatRate(rate), eta: formatDuration(etaSeconds) }) : t('progress.rateOnly', { rate: formatRate(rate) })),
     kept ? t('progress.kept', { n: kept }) : null,
   ].filter(Boolean);
@@ -50,10 +65,30 @@ function actionsFor(job, t, act) {
   }
 }
 
+// The two pieces of a row that change while a download runs. They are drawn apart from the rest so that they
+// can be replaced on their own: the buttons beside them stay the same elements under the pointer and the focus.
+function railFor(job, progress, t) {
+  const converting = job.state === 'assembling' && typeof progress?.convert === 'number';
+  const shown = converting ? { bytes: { done: progress.convert, total: 1 } } : progress;
+  const percent = Math.round((fractionOf(shown) ?? 0) * 100);
+  return rail(shown, { tone: toneOf(job.state), busy: BUSY.includes(job.state), label: t(converting ? 'rail.converting' : 'rail.label', { percent }) });
+}
+const progressSpans = (job, progress, t) => progressText(job, progress, t).map((text, index) => h('span', { class: index === 0 ? 'num push' : 'num', data: { progress: '' } }, text));
+
+/** Redraw only the progress of one row already on the page. Returns false when the row is not there. */
+export function patchProgress(doc, job, progress, locale) {
+  const row = [...doc.querySelectorAll('li.job')].find((node) => node.dataset.id === job.id);
+  const line = row?.querySelector('.job-line');
+  if (!row || !line || FINISHED.includes(job.state) || row.dataset.state !== job.state) return false;
+  const t = translator(locale);
+  row.querySelector('.rail')?.replaceWith(railFor(job, progress, t));
+  for (const old of line.querySelectorAll('[data-progress]')) old.remove();
+  line.append(...progressSpans(job, progress, t));
+  return true;
+}
+
 function jobRow(job, progress, t, act, locale) {
-  const tone = toneOf(job.state);
   const container = String(job.details?.container?.value ?? 'mp4').toUpperCase();
-  const fraction = fractionOf(progress);
   const done = FINISHED.includes(job.state);
   const note = job.state === 'waiting'
     ? h('div', { class: 'job-note', data: { tone: 'attention' } },
@@ -66,7 +101,7 @@ function jobRow(job, progress, t, act, locale) {
   return h('li', { class: 'job', data: { state: job.state, id: job.id, file: job.file ?? null } },
     h('h3', { class: 'job-title' }, job.title),
     h('div', { class: 'job-actions' }, actionsFor(job, t, act)),
-    done ? null : rail(progress, { tone, busy: BUSY.includes(job.state), label: t('rail.label', { percent: Math.round((fraction ?? 0) * 100) }) }),
+    done ? null : railFor(job, progress, t),
     h('div', { class: 'job-line' },
       // A file moved afterwards is a finished download whose file is elsewhere, not a failure.
       gone ? status('canceled', t('state.moved'), 'idle') : status(job.state, t(`state.${job.state}`, { container })),
@@ -74,7 +109,7 @@ function jobRow(job, progress, t, act, locale) {
       done
         ? [job.receipt?.bytes ? h('span', { class: 'num' }, formatBytes(job.receipt.bytes)) : null,
            job.finishedAt ? h('span', { class: 'num push' }, new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(job.finishedAt)) : null]
-        : progressText(progress, t).map((text, index) => h('span', { class: index === 0 ? 'num push' : 'num' }, text))),
+        : progressSpans(job, progress, t)),
     job.receipt?.label ? h('p', { class: 'job-line path' }, job.receipt.label) : null,
     gone ? h('p', { class: 'job-line path' }, t('history.missing')) : null,
     // Where an unfinished download comes from and where it will be saved.

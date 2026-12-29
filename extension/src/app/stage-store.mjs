@@ -219,3 +219,29 @@ export async function removeStage(root, jobId) {
     if (!missing(error)) throw error;
   }
 }
+
+/**
+ * What a job has on disk, for showing a job that is not running: read from its last checkpoint, without opening
+ * the stage for writing and without creating anything. Parts are numbered in one row across tracks, as the engine
+ * reports them. null when nothing is staged or the note that says how many parts there are is missing.
+ */
+export async function stagedProgress(root, jobId) {
+  if (!validId(jobId)) return null;
+  try {
+    const dir = await (await root.getDirectoryHandle(ROOT)).getDirectoryHandle(jobId);
+    const claims = await readClaims(dir);
+    const layout = JSON.parse(await (await (await dir.getFileHandle('note-layout.json')).getFile()).text());
+    if (!claims || !Array.isArray(layout?.tracks) || layout.tracks.length > MAX_TRACKS) return null;
+    const parts = [];
+    let bytes = 0;
+    let offset = 0;
+    for (const [track, info] of layout.tracks.entries()) {
+      if (!wholeNumber(info?.units, MAX_SEGMENTS + 1)) return null;
+      for (const [unit, size] of claims.units.get(track) ?? []) if (unit < info.units) { parts.push(offset + unit); bytes += size; }
+      offset += info.units;
+    }
+    return { units: { done: parts.length, total: offset }, parts: parts.sort((a, b) => a - b), bytes };
+  } catch {
+    return null;
+  }
+}

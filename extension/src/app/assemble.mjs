@@ -37,7 +37,7 @@ function runWorker(spawn, message, { signal, onProgress }) {
 
 /** spawn() starts the worker; onProgress(jobId, fraction) is called while a file is rewrapped. */
 export function createAssembler({ spawn, onProgress = () => {} }) {
-  return async function assemble({ job, layout, stage, signal }) {
+  return async function assemble({ job, layout, stage, signal, onProgress: tell = () => {} }) {
     const audioOnly = job.candidate?.audioOnly === true;
     const recipe = assemblyRecipe(layout, { audioOnly });
     let sizes;
@@ -49,7 +49,7 @@ export function createAssembler({ spawn, onProgress = () => {} }) {
     const expectVideo = !audioOnly && (layout.tracks.some((track) => track.kind === 'video') || Boolean(job.details?.height?.value ?? job.details?.height));
     try {
       const report = await runWorker(spawn, { path: stage.path(), inputs: recipe.inputs.map((track) => ({ track, sizes: sizes[track] })), out, audioOnly, expectVideo, expectedDuration: layout.duration ?? null },
-        { signal, onProgress: (fraction) => onProgress(job.id, fraction) });
+        { signal, onProgress: (fraction) => { tell(fraction); onProgress(job.id, fraction); } });
       const file = await stage.file(out);
       const blob = file.type === MIME[recipe.container] ? file : new Blob([file], { type: MIME[recipe.container] });
       return { blob, bytes: blob.size, container: recipe.container, report: { action: 'remux', fallbackFrom: null, ...report } };

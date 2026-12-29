@@ -73,6 +73,9 @@ test('the queue says each state in a glyph and a word, and the rail maps what is
     assert.match(a.text, /Saves to Downloads\/gDownloader/);
     assert.ok(b.buttons.includes('Reopen the page') && /expired or was refused/.test(b.text));
     assert.deepEqual(d.buttons, ['Continue', 'Cancel', 'learn.example']);
+    assert.match(c.text, /62% converted/, 'a conversion says how far it is');
+    assert.match(c.rail, /Converted: 62%/);
+    assert.match(e.text, /about 534 MB to 687 MB/, 'a queued download shows the size estimated beforehand');
     assert.match(d.rail, /37%/);
     assert.ok(f.buttons.includes('Start again') && /different video/.test(f.text));
     assert.ok(/protected by DRM/.test(g.text) && !g.buttons.includes('Try again') && !g.buttons.includes('Start again'));

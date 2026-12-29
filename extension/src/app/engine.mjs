@@ -11,6 +11,7 @@
 // A job that is started again always resolves its source afresh; finished parts are
 // reused only when the layout is the same and a freshly fetched part equals the staged
 // one. When that cannot be shown the job waits with the work kept, and says why.
+import { cleanEstimate } from '../core/progress.mjs';
 import { MAX_RANGE_BYTES } from '../core/constants.mjs';
 import { planKey, probeUnits, resumeDecision } from '../core/identity.mjs';
 import { normalizeDestination } from '../core/destination.mjs';
@@ -104,7 +105,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
         const job = await apply(id, { type: 'start' }, (found) => found.state === 'queued');
         if (!job || stopped) return;
         const run = { id, epoch: job.epoch, order: job.order, control: new AbortController(), stage: null, transport: null, phase: 'preparing',
-          pending: [], tasks: new Set(), inFlight: 0, buffered: 0, bytes: 0, totalBytes: null, doneUnits: 0, totalUnits: 0,
+          pending: [], tasks: new Set(), inFlight: 0, buffered: 0, bytes: 0, totalBytes: null, doneUnits: 0, totalUnits: 0, onDisk: [], offsets: [], kept: 0, convert: null,
           finish: deferred(), slot: deferred(), assembling: false, done: null };
         runs.set(id, run);
         run.done = drive(run, job);
@@ -115,7 +116,14 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     })();
   }
 
-  const report = (run) => onProgress(run.id, { units: { done: run.doneUnits, total: run.totalUnits }, bytes: run.bytes, total: run.totalBytes });
+  // How far a run is. Parts are numbered in one row across tracks (picture first), so a page can draw which are on disk;
+  // `kept` is how many were already there when this run began; `convert` is the fraction rewrapped, once that has begun.
+  const snapshot = (run) => {
+    const parts = [];
+    for (let index = 0; index < run.onDisk.length; index += 1) if (run.onDisk[index]) parts.push(index);
+    return { phase: run.phase, units: { done: run.doneUnits, total: run.totalUnits }, parts, bytes: run.bytes, total: run.totalBytes, kept: run.kept, convert: run.convert };
+  };
+  const report = (run) => onProgress(run.id, snapshot(run));
 
   // What a failure means for the job. null: someone else already decided (paused, cancelled, page closing).
   function eventFor(error, run) {
@@ -237,9 +245,16 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     run.totalUnits = metas.reduce((sum, meta) => sum + meta.units.length, 0);
     run.totalBytes = metas.every((meta) => meta.total !== null) ? metas.reduce((sum, meta) => sum + meta.total, 0) : null;
     run.bytes = run.stage.bytes();
-    metas.forEach((meta, track) => meta.units.forEach((unit, index) => {
-      if ((have[track] ?? []).includes(index)) run.doneUnits += 1; else run.pending.push({ ...unit, track, unit: index });
-    }));
+    let offset = 0;
+    run.offsets = metas.map((meta) => { const at = offset; offset += meta.units.length; return at; });
+    run.onDisk = new Array(run.totalUnits).fill(false);
+    metas.forEach((meta, track) => {
+      const there = new Set(have[track] ?? []);
+      meta.units.forEach((unit, index) => {
+        if (there.has(index)) { run.doneUnits += 1; run.onDisk[run.offsets[track] + index] = true; } else run.pending.push({ ...unit, track, unit: index });
+      });
+    });
+    run.kept = run.doneUnits;
     if (fresh) await apply(run.id, { type: 'resolved', planKey: key, totals: { units: run.totalUnits, bytes: run.totalBytes } }, (found) => acceptsWrite(found, run.epoch));
   }
 
@@ -292,6 +307,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
           }
         });
         run.doneUnits += 1;
+        run.onDisk[run.offsets[item.track] + item.unit] = true;
         report(run);
         if (run.doneUnits === run.totalUnits) run.finish.resolve();
       } catch (error) {
@@ -313,9 +329,11 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
     const have = run.stage.committed();
     if (!layout || !layout.tracks.every((track, index) => (have[index] ?? []).length === track.units)) throw problem('stage-lost');
     const mine = (found) => acceptsWrite(found, run.epoch);
-    const artifact = await assemble({ job, layout, stage: run.stage, signal: run.control.signal });
+    report(run);
+    const artifact = await assemble({ job, layout, stage: run.stage, signal: run.control.signal, onProgress: (fraction) => { run.convert = fraction; report(run); } });
     run.assembling = false;
     run.phase = 'delivery';
+    report(run);
     pump();
     if (job.state !== 'exporting' && !(await apply(run.id, { type: 'assembled' }, mine))) throw problem('aborted');
     const receipt = await deliver({ job, artifact, signal: run.control.signal, stage: run.stage });
@@ -397,7 +415,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
       const taken = new Set(jobs.list().filter((job) => !['completed', 'canceled'].includes(job.state) && sameFolder(job) && job.fileName).map((job) => job.fileName));
       const container = candidate.audioOnly === true ? 'm4a' : candidate.kind === 'file' ? containerOf(candidate.url) : 'mp4';
       const name = reserveName(fileName(title, container, { date: new Date(at).toISOString().slice(0, 10), id: id.slice(0, 8) }), taken);
-      const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination, createdAt: at, candidate, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name };
+      const job = { ...createJob({ id, title, pageUrl: request.pageUrl, key, destination, createdAt: at, candidate, details: request.details ?? null }), videoKey: request.videoKey ?? null, fileName: name, estimate: cleanEstimate(request.estimate) };
       await jobs.put(job);
       return { job, existing: false };
     }),
@@ -465,7 +483,7 @@ export function createEngine({ jobs, root, contextsFor, assemble, deliver, canRe
 
     progress(id) {
       const run = runs.get(id);
-      return run ? { units: { done: run.doneUnits, total: run.totalUnits }, bytes: run.bytes, total: run.totalBytes, buffered: run.buffered } : null;
+      return run ? { ...snapshot(run), buffered: run.buffered } : null;
     },
 
     /** Resolves when nothing is running and nothing can start. */

@@ -37,7 +37,7 @@ async function concatenate({ layout, stage }) {
   return { sha: hash.digest('hex'), bytes };
 }
 
-async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirectory(), net = fakeNet(), assemble = concatenate, contexts, canReach } = {}) {
+async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirectory(), net = fakeNet(), assemble = concatenate, contexts, canReach, onProgress } = {}) {
   const jobs = await openJobStore(area);
   const delays = [];
   const history = {};
@@ -45,7 +45,7 @@ async function world({ limits = {}, area = fakeStorageArea(), root = fakeDirecto
   let clock = 1000;
   let n = 0;
   const engine = createEngine({
-    jobs, root, limits, canReach, backends: ['test'],
+    jobs, root, limits, canReach, onProgress, backends: ['test'],
     contextsFor: contexts ?? (() => [{ name: 'extension', fetch: net.fetch }]),
     assemble, deliver: async ({ job, artifact }) => ({ backend: 'test', name: job.fileName, bytes: artifact.bytes, sha: artifact.sha }),
     now: () => (clock += 1), newId: () => `job${n += 1}`,
@@ -531,4 +531,58 @@ test('queued downloads can be moved up and down; the order decides which starts 
   await w.engine.settled();
   const finished = w.jobs.list().sort((a, b) => a.finishedAt - b.finishedAt).map((job) => job.id);
   assert.deepEqual(finished, ['job1', 'job2', 'job4', 'job3'], 'they ran in the order they were left in');
+});
+
+test('progress names the parts that are on disk, counts those kept from an earlier run, and follows the conversion', async () => {
+  const seen = [];
+  const converting = async (args) => { args.onProgress(0.25); args.onProgress(0.75); return concatenate(args); };
+  const w = await world({ onProgress: (id, report) => seen.push(structuredClone(report)), assemble: converting });
+  const media = hls(w.net, 'j1', 8);
+  const gate = w.net.gate(/\/j1\/seg-[3-7]\.ts$/);
+  await w.engine.start();
+  const id = (await w.engine.enqueue(request('j1', media.url))).job.id;
+  await until(() => gate.waiting() === 3 && seen.at(-1)?.units.done === 3, 'three parts to be done and three held');
+  assert.deepEqual(seen.at(-1).parts, [0, 1, 2]);
+  assert.equal(seen.at(-1).kept, 0, 'nothing was there before the first run');
+  assert.equal(seen.at(-1).phase, 'downloading');
+  assert.deepEqual(w.engine.progress(id).parts, [0, 1, 2], 'a page that opens later can ask');
+  await w.engine.command(id, 'pause');
+  gate.release();
+  seen.length = 0;
+  await w.engine.command(id, 'resume');
+  await w.engine.settled();
+  assert.deepEqual([seen[0].parts, seen[0].kept, seen[0].units], [[0, 1, 2], 3, { done: 3, total: 8 }], 'the second run starts from what was kept');
+  const last = seen.filter((report) => report.phase === 'downloading').at(-1);
+  assert.deepEqual([last.parts, last.kept], [[0, 1, 2, 3, 4, 5, 6, 7], 3]);
+  assert.ok(last.bytes === media.bytes, 'every byte is counted once');
+  assert.deepEqual(seen.filter((report) => report.phase === 'assembly').map((report) => report.convert), [null, 0.25, 0.75]);
+  assert.equal(seen.at(-1).phase, 'delivery');
+  assert.equal(w.engine.progress(id), null, 'nothing is reported for a job that is not running');
+});
+
+test('a stream with separate picture and sound numbers its parts in one row, picture first', async () => {
+  const seen = [];
+  const w = await world({ onProgress: (id, report) => seen.push(structuredClone(report)) });
+  const base = 'https://site.example/av/';
+  const list = (name, count) => `#EXTM3U\n#EXT-X-TARGETDURATION:4\n${Array.from({ length: count }, (_, i) => `#EXTINF:4,\n${name}-${i}.ts\n`).join('')}#EXT-X-ENDLIST\n`;
+  w.net.put(`${base}master.m3u8`, '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="en",DEFAULT=YES,URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.42e01e,mp4a.40.2",AUDIO="a"\nvideo.m3u8\n');
+  w.net.put(`${base}video.m3u8`, list('v', 3));
+  w.net.put(`${base}audio.m3u8`, list('a', 2));
+  for (let i = 0; i < 3; i += 1) w.net.put(`${base}v-${i}.ts`, pattern(900, i));
+  for (let i = 0; i < 2; i += 1) w.net.put(`${base}a-${i}.ts`, pattern(300, 9 + i));
+  await w.engine.start();
+  await w.engine.enqueue(request('av', `${base}master.m3u8`));
+  await w.engine.settled();
+  const last = seen.filter((report) => report.phase === 'downloading').at(-1);
+  assert.deepEqual([last.units, last.parts], [{ done: 5, total: 5 }, [0, 1, 2, 3, 4]]);
+});
+
+test('the size estimated before the download was asked for is kept with the job, cleaned', async () => {
+  const w = await world();
+  const a = hls(w.net, 'j1', 2);
+  const b = hls(w.net, 'j2', 2);
+  const first = (await w.engine.enqueue(request('j1', a.url, { estimate: { bytes: 5000, low: 4000, high: 6000, note: '<b>' } }))).job;
+  const second = (await w.engine.enqueue(request('j2', b.url, { estimate: { bytes: 'huge' } }))).job;
+  assert.deepEqual([first.estimate, second.estimate], [{ bytes: 5000, low: 4000, high: 6000 }, null]);
+  assert.deepEqual(w.job(first.id).estimate, { bytes: 5000, low: 4000, high: 6000 });
 });

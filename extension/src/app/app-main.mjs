@@ -5,12 +5,15 @@ import { hostEngine } from './engine-host.mjs';
 import { fileState } from './receipt-check.mjs';
 import { loadPrefs, resolveMode, savePref } from './prefs.mjs';
 import { siteAccess, unwatchAllSites, unwatchSite, watchAllSites } from './site-access.mjs';
-import { renderApp } from './view/downloads.mjs';
+import { createMeter, describeProgress } from '../core/progress.mjs';
+import { stagedProgress } from './stage-store.mjs';
+import { patchProgress, renderApp } from './view/downloads.mjs';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const state = { jobs: [], progress: {}, settings: { editable: false, sites: [], allSites: false, sitesNote: null, destinationNote: null }, ...(await loadPrefs(chrome.storage.local, { uiLanguage: chrome.i18n.getUILanguage() })) };
 
-const host = await hostEngine({ chrome, root: await navigator.storage.getDirectory(), indexedDB, locks: navigator.locks,
+const root = await navigator.storage.getDirectory();
+const host = await hostEngine({ chrome, root, indexedDB, locks: navigator.locks,
   fetch: (...args) => fetch(...args), Request, spawn: () => new Worker('/src/app/assemble-worker.mjs', { type: 'module' }) });
 // What the list adds to a stored job: where it will be saved, in words; and for a finished one, the place it was
 // saved and whether the file is still there.
@@ -30,6 +33,47 @@ async function checkFiles({ again = false } = {}) {
   }
   if (changed) render();
 }
+// How far each unfinished download is. A running one is asked of the engine once a second, which also gives its
+// speed; one at rest is read once from what it has on disk. Only the moving pieces of a row are redrawn, so a
+// button under the pointer stays the same element.
+const AT_REST = ['completed', 'canceled'];
+const RUNNING = ['resolving', 'downloading', 'assembling', 'exporting'];
+const meters = new Map(); // job id -> speed meter, while it runs
+const restKey = new Map(); // job id -> the state and start it was last read from disk for
+async function measure() {
+  const now = Date.now();
+  const jobs = host.jobs.list();
+  for (const id of Object.keys(state.progress)) if (!jobs.some((job) => job.id === id && !AT_REST.includes(job.state))) { delete state.progress[id]; meters.delete(id); restKey.delete(id); }
+  for (const job of jobs) {
+    if (AT_REST.includes(job.state)) continue;
+    const live = host.engine.progress(job.id);
+    const key = `${job.state}:${job.epoch}`;
+    let next;
+    // A run that was just told to stop lingers for a moment; its job already says it is not running.
+    if (RUNNING.includes(job.state) && live && live.units.total > 0) {
+      if (!meters.has(job.id)) meters.set(job.id, createMeter());
+      meters.get(job.id).add(now, live.bytes, live.units.done);
+      next = describeProgress(live, live.phase === 'downloading' ? meters.get(job.id).read(now) : null);
+      restKey.delete(job.id);
+    } else if (live) {
+      // Told to stop, or not yet begun: its last requests are still being let go or its plan is still being read.
+      // What it last said stays, without a speed; what is on disk is read once it has really stopped.
+      meters.delete(job.id);
+      if (!state.progress[job.id]?.rate && !state.progress[job.id]?.convert) continue;
+      next = { ...state.progress[job.id], rate: null, etaSeconds: null, convert: null };
+    } else if (restKey.get(job.id) !== key) {
+      restKey.set(job.id, key);
+      meters.delete(job.id);
+      // A job told to start again has parts on disk that will not be used.
+      const staged = job.phase !== 'resolving' ? await stagedProgress(root, job.id) : null;
+      next = staged ? describeProgress({ ...staged, total: job.totals?.bytes ?? null, kept: 0 }, null) : null;
+    } else continue;
+    state.progress[job.id] = next;
+    patchProgress(document, job, next, state.locale);
+  }
+}
+let measuring = Promise.resolve();
+const measureSoon = () => { measuring = measuring.then(measure).catch(() => {}); return measuring; };
 let watchingFiles = false;
 function watchFiles() {
   if (watchingFiles || !chrome.downloads) return;
@@ -147,13 +191,16 @@ async function chooseFolder() {
 addEventListener('hashchange', () => render({ focus: true }));
 addEventListener('pagehide', () => host.stop());
 dark.addEventListener('change', () => render());
-host.jobs.subscribe(() => { render(); checkFiles(); });
+// Measured first, so a row is never drawn in its new state with the numbers of the old one.
+host.jobs.subscribe(() => { measureSoon().then(() => render()); checkFiles(); });
 const sitesChanged = () => readSites().then(() => render());
 chrome.permissions.onAdded.addListener(sitesChanged);
 chrome.permissions.onRemoved.addListener(sitesChanged);
 chrome.storage.local.onChanged.addListener((changes) => { if ('destination.default' in changes) readDestination().then(() => render()); });
 await Promise.all([readSites(), readDestination()]);
 render();
+measureSoon();
+setInterval(() => { if (document.visibilityState === 'visible') measureSoon(); }, 1000);
 watchFiles();
 chrome.permissions.onAdded.addListener(watchFiles);
 // Chrome looks whether a file still exists only when asked, at most once in about ten seconds (measured), and
