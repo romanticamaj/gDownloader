@@ -29,7 +29,7 @@ evidence; initially T0 is ready and all product tasks are pending.
 - [ ] Create a reproducible TypeScript/WXT/React workspace with lockfile.
 - [ ] Validate MV3 service worker, offscreen/worker messaging and durable job records.
 - [ ] Validate OPFS segment and seekable output storage on supported Chrome versions.
-- [ ] Save a generated greater-than-2-GB output through Chrome downloads; verify actual saved bytes.
+- [x] Save a generated greater-than-2-GB output through Chrome downloads; verify actual saved bytes. (G-big, Chromium 161)
 - [ ] Verify the same large-file and permission/failure gates for the chosen-directory backend.
 - [ ] Retry final export without segment redownload; test the object URL lease lifetime.
 - [ ] Measure memory as input length grows; record the support floor and any browser limits.

@@ -38,7 +38,7 @@ docs/                            Plans, decisions, research and contributor guid
 .github/                         Issue and pull-request templates
 ```
 
-The extension is under construction and unreleased. In automated tests with Playwright's Chromium it now finds a video on a test page, downloads it, converts it to MP4 and saves it to Downloads; it has not been run by hand on real sites, and the browser's permission prompts and the chosen-folder save are unverified. Progress and evidence are in the [status ledger](docs/implementation/status.md); the design is in [docs/plans](docs/plans/2026-12-26-extension-design.md).
+The extension is under construction and unreleased. In automated tests with Playwright's Chromium it now finds a video on a test page, downloads it, converts it to MP4 and saves it to Downloads — measured up to a 4-hour, 3 GB stream; it has not been run by hand on real sites, and the browser's permission prompts and the chosen-folder save are unverified. Progress and evidence are in the [status ledger](docs/implementation/status.md); the design is in [docs/plans](docs/plans/2026-12-26-extension-design.md).
 
 ## Get started
 

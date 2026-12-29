@@ -49,7 +49,7 @@ current progress.
 | 5.2 failure classes, quota | **done** | 3.3 | See evidence below |
 | 5.3 resume after tab close and restart | **done** | 3.3 | See evidence below |
 | 5.4 message validation and boundaries | **done** | 2.3, 3.3 | See evidence below |
-| 6.1 large-file and memory measurement | pending | 3.5 | None |
+| 6.1 large-file and memory measurement | **done** | 3.5 | See evidence below |
 | 6.2 privacy policy, permission rationale | pending | 2.4 | None |
 | 6.3 package, docs, regression checklist | pending | all | None |
 | Release gates R1–R10 (design §9.4) | pending | all | None |
@@ -383,6 +383,21 @@ never hide pending native/large-file tests behind a green aggregate status.
 - Also found: the 5.2 test that read "N of 324 parts" took the number from the row's whole text, where it ran into the "MP4" before it; it passed for the wrong reason and failed when N had two digits. It now reads the item itself, waiting for what is on disk to be read (measured 4–110 ms after the job stops; for that moment the row can say 0). The 5.2 statement that the row counts the parts on disk holds with the corrected test. One browser start timed out at 180 s once during this task and did not recur.
 - Limits: Chromium for Testing 161 only — the connection behaviour and the storage setting were not measured in Google Chrome. The rule does not act on sites the user has not enabled; the engine does not fetch there, but reading a playlist a page loaded from such an address can still meet the stall. Redirects are refused, not followed after checking — a site that serves its parts through redirects cannot be downloaded yet (follow-up noted in ADR 0005). Requests made through the page relay are the page's and are refused as before. A script inside an allowed page can still report a video count for its own tab (the badge number, capped) and ask the panel to refresh. A well-formed forged job record was not tried: with the store closed there is no way to write one.
 - Next ready: 6.1 the 2 GB gate (G-big, E18) through the product's assembler and destinations.
+
+### 6.1 Large files and memory — 2026-12-29
+
+- Requirements / tests: QUEUE-02, SAVE-01; E18; gate G-big (record in capability-evidence).
+- Paths: `test/gates/g-big/run.mjs` (new), `package.json` (`gate:big`), `AGENTS.md` (command list), `docs/implementation/capability-evidence.md`, `docs/roadmap.md`, `README.md`. No product code changed.
+- This is a measured gate, not new behaviour: no failing test came first. What counts as passing was written into the script before the first run (see the gate record). The script was first run on a 10-minute stream: every per-file check passed and it exited 1, as it must when nothing is over 2 GB.
+- Command and result: `npm run gate:big -- --hours 1,2,4 --decode --directory-code` — PASS (exit 0). Repeated as `--hours 1,2,4` without the decode — PASS. Chromium 161.0.8219.4, macOS arm64; the extension unpacked, with a manifest copy that already holds access to the local fixture server and `downloads`.
+- Measured through the product's own engine, staging, converter and Downloads backend:
+  - 4 h: 2,400 parts, 3,072,175,680 B fetched in 17 s, converted in 34 s, saved in 9 s. The file Chrome saved: 2,986,547,718 B (the receipt says the same), index at the head, 14,400.512 s, 432,000 video frames = source, audio present, full decode 0 errors.
+  - 1 h and 2 h: the same checks pass (746,703,972 B and 1,493,318,548 B).
+  - Peak resident size of the largest renderer, two runs: 399 / 639 MB at 1 h, 402 / 657 MB at 2 h, 661 / 677 MB at 4 h. Two runs of one length differ by as much as 1 h and 4 h do, so 2.2 GB more input did not show up as memory. The figures are not a ceiling.
+- The chosen-folder writer was given 2,684,354,560 B and a directory in the browser's private file system: same size written, 64 sampled windows equal, renderer peak 148 MB. That shows the writer does not hold the file in memory; it is **not** a save into a chosen folder.
+- Gate status: G-big **pass for Downloads**; **needs-user-interaction** for a chosen folder (the picker, the permission and a real disk: owner's list, with G-dir — 待站長確認).
+- Limits: one machine, Chromium for Testing only; a local server; one muxed H.264/AAC stream (separate tracks at this size were measured with the gate's own page in G-mux, not through the product); no upper size was looked for; several large jobs at once were not measured; the saved file's hash differs between two runs of the same length while its size does not, which was not looked into.
+- Next ready: 6.2 privacy policy, permission rationale and the store policy review.
 
 ## Reference experiments
 

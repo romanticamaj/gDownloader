@@ -58,7 +58,8 @@ git diff --check
 ```
 
 `npm run gate:mux -- --hours 4 --decode` reruns the container-conversion gate; it needs
-FFmpeg and about 15 GB of free space and is not part of CI. `npm run build` writes a
+FFmpeg and about 15 GB of free space and is not part of CI. `npm run gate:big -- --hours 1,2,4 --decode`
+reruns the large-file gate through the extension itself, with the same needs. `npm run build` writes a
 reproducible zip to `dist/`. The extension has no build step: `extension/` is loaded as-is.
 A permission change is made in four places together (see `extension/store/permissions.md`).
 `.github/workflows/ci.yml` runs the unit and package checks on Linux/macOS with Node.js
