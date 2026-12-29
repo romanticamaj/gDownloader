@@ -94,6 +94,8 @@ export function candidatesFromFrames(frames) {
         pageUrl: top?.url ?? snapshot.url, frameUrl: snapshot.url,
         source, declared: [...new Set(declared)], startedAt: video.startedAt, previousStartedAt: video.previousStartedAt,
         width: video.width, height: video.height, duration: video.duration, rect: video.rect, visible: video.visible,
+        // The browser has read this element's media far enough to know what it is: its address was loaded.
+        loaded: video.readyState >= 1,
         // Named after the page the user is looking at; the element's own labels ride along.
         hints: { ...(top?.hints ?? snapshot.hints), ...video.hints },
       });

@@ -52,13 +52,13 @@ Only requests for the video itself, to the addresses the page named:
 
 - to the site you are on, with your signed-in session for that site, the way the
   browser would send them for the page itself;
-- to another address the page loaded its video from (a content network), without
-  your cookies for that address.
+- to another address the page loaded its video from, or that the video's own playlist
+  names (a content network), without your cookies for that address.
 
 Nothing else is sent. The extension contains no address of its own to send anything
 to (the only web address in the package is the project's home page in the manifest),
 loads no code from the network, and follows no redirect to an address it has not
-checked (`docs/decisions/0005-redirects-as-answers.md`).
+checked (`docs/decisions/0006-checked-redirects.md`).
 
 ## Permissions
 

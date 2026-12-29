@@ -121,3 +121,37 @@ test('a preferred quality picks the best choice at or under it; the lowest when 
   assert.equal(await pick({ preferHeight: 240 }), '360', 'nothing that low: the lowest there is');
   assert.equal(await pick({ preferHeight: 480, variant: '1080' }), '1080', 'what the user picked in the panel');
 });
+
+// Found on a public demo page (site survey, 2026-12-29): a plain <video> whose file is on another host than the page was "not readable".
+test('the file a video element is itself playing can be looked at on another origin: without the session, kept to public addresses, and never on the local network for a public page', async () => {
+  const file = 'https://media.example/films/trailer.mp4';
+  const asked = [];
+  const site = origin({ [file]: 4372373 });
+  const fetch = (url, init) => { asked.push([url, init.credentials, init.targetAddressSpace ?? null, init.redirect]); return site.fetch(url, init); };
+  const playing = { url: file, kind: 'file', evidence: 'element', loaded: true, duration: null, unsupported: null };
+  const info = await describeOption({ fetch, option: playing, element, frameUrl: 'https://www.example/demo.html' });
+  assert.deepEqual([info.unsupported ?? null, info.estimate], [null, { bytes: 4372373, low: 4372373, high: 4372373, from: 'header' }]);
+  assert.deepEqual(asked, [[file, 'omit', 'public', 'error']]);
+  // The page's word is not enough to reach into the local network.
+  const inside = await describeOption({ fetch, option: { ...playing, url: 'http://192.168.0.7/cam.mp4' }, element, frameUrl: 'https://www.example/demo.html' });
+  assert.equal(inside.unsupported, 'unreadable');
+  // An element that has loaded nothing yet proves nothing about its address.
+  assert.equal((await describeOption({ fetch, option: { ...playing, loaded: false }, element, frameUrl: 'https://www.example/demo.html' })).unsupported, 'unreadable');
+  // An address that is only declared, and that nobody was seen loading, is still not asked.
+  const declared = await describeOption({ fetch, option: { ...playing, evidence: 'declared' }, element, frameUrl: 'https://www.example/demo.html' });
+  assert.equal(declared.unsupported, 'unreadable');
+  assert.equal(asked.length, 1);
+});
+
+test('a master on one host whose qualities are on another is described: each quality read without the session, and its parts measured there', async () => {
+  const E = 'https://edge.example/tok/';
+  const files = { [B + 'master.m3u8']: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\n${E}hi/rendition.m3u8?sig=1\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n${E}lo/rendition.m3u8?sig=1\n`,
+    [E + 'hi/rendition.m3u8?sig=1']: media(['0.ts', '1.ts']), [E + 'lo/rendition.m3u8?sig=1']: media(['0.ts', '1.ts']), [E + 'hi/0.ts']: 500000, [E + 'hi/1.ts']: 500000, [E + 'lo/0.ts']: 100000, [E + 'lo/1.ts']: 100000 };
+  const site = origin(files);
+  const asked = [];
+  const fetch = (url, init) => { asked.push([new URL(url).host, init.credentials]); return site.fetch(url, init); };
+  const info = await describeOption({ fetch, option: option('master.m3u8', 'hls'), element, frameUrl: 'https://cdn.example/watch' });
+  assert.deepEqual([info.unsupported ?? null, info.variants.map((item) => item.id), info.variant], [null, ['720', '360'], '720']);
+  assert.deepEqual(info.estimate, { bytes: 1000000, low: 1000000, high: 1000000, from: 'probe' });
+  assert.ok(asked.filter(([host]) => host === 'edge.example').length >= 2 && asked.filter(([host]) => host === 'edge.example').every(([, credentials]) => credentials === 'omit'), JSON.stringify(asked));
+});

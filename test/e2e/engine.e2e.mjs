@@ -141,6 +141,41 @@ test('pause and resume, cancel, a dropped connection and a busy server: finished
   } finally { await w.close(); }
 });
 
+test('two downloads run together and each is interrupted in its own way: neither disturbs the other, the limits hold, and both results are exact', async () => {
+  const w = await world();
+  try {
+    const a = stream(w.dir, 'a', 24, 50000);
+    const b = stream(w.dir, 'b', 24, 50000);
+    const ma = w.site.mount('a', a.folder, { delayMs: 25 });
+    const mb = w.site.mount('b', b.folder, { delayMs: 25 });
+    // b loses a connection in the middle of one part and is refused another, while a is paused and resumed.
+    mb.fail(/seg-009/, { cutAfter: 20000 });
+    mb.fail(/seg-015/, { status: 503 });
+    await boot(w.app);
+    const idA = await w.enqueue('a', ma.url('index.m3u8'));
+    await w.enqueue('b', mb.url('index.m3u8'));
+    await eventually(() => w.progress(idA), (p) => p?.units.done >= 5);
+    await w.command(idA, 'pause');
+    assert.equal((await w.job('a')).state, 'paused');
+    const bAtPause = (await w.job('b')).state;
+    assert.ok(['downloading', 'assembling', 'exporting', 'completed'].includes(bAtPause), `b went on while a was paused: ${bAtPause}`);
+    const aBefore = counts(w.parts('a'));
+    assert.equal((await w.until('b', (job) => !['queued', 'resolving', 'downloading', 'assembling', 'exporting'].includes(job.state), 60000)).receipt?.sha, b.expected, 'b finished exactly while a stood still');
+    assert.deepEqual(counts(w.parts('a')), aBefore, 'a asked for nothing while paused, whatever b did');
+    await w.command(idA, 'resume');
+    assert.equal((await w.until('a', (job) => !['queued', 'resolving', 'downloading', 'assembling', 'exporting'].includes(job.state), 60000)).receipt?.sha, a.expected);
+    const bCounts = counts(w.parts('b'));
+    assert.deepEqual([bCounts['/m/b/seg-009.ts'], bCounts['/m/b/seg-015.ts']], [2, 2], 'only the cut part and the refused part were asked for again');
+    assert.deepEqual(Object.entries(bCounts).filter(([, n]) => n > 1).map(([name]) => name).sort(), ['/m/b/seg-009.ts', '/m/b/seg-015.ts']);
+    const aTwice = Object.entries(counts(w.parts('a'))).filter(([, n]) => n > 1);
+    assert.ok(aTwice.length <= 5 && Object.values(counts(w.parts('a'))).every((n) => n <= 2), `a fetched twice: ${aTwice.map(([name]) => name)}`);
+    const all = [...w.parts('a'), ...w.parts('b')];
+    assert.ok(overlap(all) <= 6, `at most six requests at once, saw ${overlap(all)}`);
+    assert.ok(overlap(w.parts('a')) <= 3 && overlap(w.parts('b')) <= 3, 'at most three per download');
+    assert.deepEqual([(await w.job('a')).epoch, (await w.job('b')).epoch], [2, 1], 'only the paused one began again');
+  } finally { await w.close(); }
+});
+
 test('closing the downloads page, and then the whole browser, in the middle: on return the download continues and the result is exact', async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-engine-profile-'));
   const w = await world({ profile });

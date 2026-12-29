@@ -78,7 +78,12 @@ test('resolving a tab checks content with small ranged reads and never pulls a w
   const media = calls.filter((call) => call.url.endsWith('big.mp4'));
   assert.deepEqual(media, [], 'a file on another origin that the browser was not seen loading is not requested to find out');
   assert.deepEqual(calls.filter((call) => call.url.endsWith('/long')).map((call) => call.range), ['bytes=0-65535', null], 'a long playlist is read in full only after its head says it is one');
-  assert.equal(calls.filter((call) => call.url.endsWith('/api')).length, 1);
+  assert.equal(calls.filter((call) => call.url.endsWith('/api')).length, 1);  // Once the element has loaded that file, the browser has fetched it: one small look, without the session.
+  const loaded = { ...fakeChrome(), scripting: scripting([{ id: 'v2', epoch: 1, currentSrc: 'https://cdn.example/big.mp4', readyState: 4, rect: { x: 0, y: 0, width: 10, height: 10 }, visible: true }]) };
+  const again = fakeFetch({ 'https://cdn.example/big.mp4': new Uint8Array(5000000).fill(7) });
+  const seen = await resolveTab({ chrome: loaded, fetch: again.fetch }, 5);
+  assert.deepEqual(again.calls.map((call) => [call.url, call.range, call.credentials]), [['https://cdn.example/big.mp4', 'bytes=0-65535', 'omit']]);
+  assert.deepEqual(seen.videos.map((video) => [video.state, video.options.map((item) => [item.kind, item.loaded])]), [['ready', [['file', true]]]]);
 });
 
 test('a server that ignores Range is cut off instead of drained, and an oversized playlist is not trusted', async () => {

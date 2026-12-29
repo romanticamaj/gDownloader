@@ -20,7 +20,7 @@ async function world() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-assemble-'));
   const site = await startSite();
   site.page('watch', '<h1>Watch</h1>');
-  const mounts = Object.fromEntries(['file', 'hls-ts', 'hls-fmp4', 'hls-split', 'hls-long', 'dash-number', 'dash-single', 'other'].map((name) => [name, site.mount(name, path.join(fx.root, name))]));
+  const mounts = Object.fromEntries(['file', 'hls-ts', 'hls-fmp4', 'hls-split', 'hls-range', 'hls-long', 'dash-number', 'dash-timeline', 'dash-single', 'other'].map((name) => [name, site.mount(name, path.join(fx.root, name))]));
   const ext = await launchExtension({ hosts: MOCK_HOSTS });
   const app = await ext.open(BENCH);
   const waiting = new Map();
@@ -74,6 +74,9 @@ test('every kind of stream ends as one MP4 with all its frames and its index at 
       ['split', w.mounts['hls-split'].url('master.m3u8'), {}],
       // FFmpeg's manifest promises 12.0 s in two-second parts, which is six; its seventh sound part (one packet, 21 ms) is addressed by nothing.
       ['dash', w.mounts['dash-number'].url('manifest.mpd'), { kind: 'dash' }, ref.audio.packets - 1],
+      ['range', w.mounts['hls-range'].url('index.m3u8'), {}],
+      // A timeline names every part, the short last one included.
+      ['dash-timeline', w.mounts['dash-timeline'].url('manifest.mpd'), { kind: 'dash' }],
       ['dash-single', w.mounts['dash-single'].url('manifest.mpd'), { kind: 'dash' }],
     ]) {
       const { job, file } = await w.download(tag, url, candidate);
@@ -89,6 +92,19 @@ test('every kind of stream ends as one MP4 with all its frames and its index at 
     assert.equal(plain.job.state, 'completed');
     assert.equal(sha(plain.file), sha(path.join(w.fx.root, 'file/clip.mp4')), 'fetched in five ranges and joined without touching a byte');
     assert.deepEqual([plain.job.totals.units, plain.job.receipt.assembly.action, plain.job.receipt.type], [5, 'join', 'video/mp4']);
+    assert.deepEqual(w.ext.problems, []);
+  } finally { await w.close(); }
+});
+
+test('a playlist that addresses byte ranges, from a server that sends the whole file instead: refused by name, nothing saved, and the file is not fetched over and over', { skip }, async () => {
+  const w = await world();
+  try {
+    const whole = w.site.mount('whole', path.join(w.fx.root, 'hls-range'), { range: false });
+    const { job } = await w.download('norange', whole.url('index.m3u8'));
+    assert.deepEqual([job.state, job.reason, job.detail], ['failed', 'invalid-response', 'range-ignored']);
+    assert.deepEqual(fs.readdirSync(w.dir), [], 'no file was saved');
+    const media = w.site.requestsFor(/^\/m\/whole\//).filter((entry) => entry.method === 'GET' && !/\.m3u8$/.test(entry.path));
+    assert.ok(media.length >= 1 && media.length <= 3, `the whole file was asked for ${media.length} time(s), once per part in flight at most`);
     assert.deepEqual(w.ext.problems, []);
   } finally { await w.close(); }
 });

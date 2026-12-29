@@ -34,6 +34,8 @@ test('every state of every surface renders in both themes and languages without 
               assert.deepEqual(await unnamed(page), [], `${id}: controls without a name`);
               assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), mode, id);
               assert.equal(await page.evaluate(() => document.documentElement.lang), locale, id);
+              // The settings are longer than the window: the picture is taken in a window tall enough to show them all.
+              if (shots && name === 'settings' && width === 1180) await page.setViewportSize({ width, height: 960 });
               if (shots && (width !== 480 || (name === 'queue' && `${mode} ${locale}` !== 'dark zh-TW' && `${mode} ${locale}` !== 'light en'))) await page.screenshot({ path: path.join(shots, `${surface}-${name}-${mode}-${locale}${width === 480 ? '-narrow' : ''}.png`), fullPage: true });
             }
           }

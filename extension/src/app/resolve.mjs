@@ -23,7 +23,9 @@ export async function resolveTab({ chrome, fetch, viaPage = (documentId) => page
   const namer = (url) => scan.candidates.find((item) => item.source.url === url || item.declared.includes(url))?.frameUrl;
   await Promise.all(urlsToCheck(scan.candidates, observed).map(async (url) => {
     const sighting = seen.get(url);
-    const policy = requestPolicy(url, { namedBy: namer(url) ?? sighting?.frameUrl, observed: !!sighting, witness: sighting?.witness ?? 'browser' });
+    // The address an element has itself loaded counts as seen, on the page's word.
+    const playing = !sighting && scan.candidates.some((item) => item.loaded && item.source.kind === 'url' && item.source.url === url);
+    const policy = requestPolicy(url, { namedBy: namer(url) ?? sighting?.frameUrl, observed: !!sighting || playing, witness: playing ? 'page' : sighting?.witness ?? 'browser' });
     const read = sighting?.witness === 'page' ? viaPage(sighting.documentId) : fetch;
     if (policy.allowed) described[url] = describeManifest(await playlistText(read, url, policy), url);
   }));

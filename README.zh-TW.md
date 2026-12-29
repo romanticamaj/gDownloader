@@ -2,17 +2,17 @@
 
 以瀏覽器為起點，重視下載進度保存與可靠存檔的下載管理工具。
 
-**目前處於早期開發階段。** 已保留可執行的 HLS 原型與擴充套件設計；Chrome 擴充套件尚未實作，還不能安裝。
+**目前版本 0.1.0，尚未發佈。** Chrome 擴充功能可以用「載入未封裝項目」安裝。自動化測試在 Playwright 的 Chromium 裡已能找出測試頁上的影片、下載、轉成 MP4 並存檔，另有一份[公開示範頁的實測紀錄](docs/testing/site-survey.md)。還沒有人在 Chrome 裡手動驗證過，也沒有商店上架或發佈標籤。哪些有測試、哪些等人確認，列在[發佈檢查表](docs/testing/release-checklist.md)。
 
 [English](README.md) · [專案規劃](docs/plans/2026-11-17-project-foundation.md) · [架構](docs/architecture.md) · [開發路線](docs/roadmap.md) · [Agent 工作流程](docs/contributing/agent-workflow.md)
 
-新增的[影片下載規格](docs/specs/video-download-experience.md)涵蓋影片右上角按鈕、自動命名、多任務佇列、來源過期與指定目錄；[落差研究](docs/research/2026-11-17-video-capture-gap-review.md)和[驗收矩陣](docs/testing/video-download-acceptance.md)記錄尚缺實作與驗證。這些目前是規格，不是已完成的功能。
+新增的[影片下載規格](docs/specs/video-download-experience.md)涵蓋影片右上角按鈕、自動命名、多任務佇列、來源過期與指定目錄；[驗收矩陣](docs/testing/video-download-acceptance.md)的每一項在發佈檢查表中對到測試，或列為待站長確認。用系統選擇器選資料夾存檔的功能已經做了，但自動化無法操作選擇器，尚未確認。
 
 ## 產品方向
 
 第一階段先做好 Chrome 擴充套件：找出可下載資源、管理任務、保留已完成分段，並確認最後確實存檔。之後以協定與傳輸介面擴充其他下載能力。
 
-首版規劃支援一般 HTTP(S) 檔案，以及明確界定的未加密 HLS 點播子集。支援更多來源是長期方向，不承諾任意 Blob、所有網站或 DRM 影片皆可下載。
+0.1.0 支援一般 HTTP(S) 檔案，以及明確界定的未加密 HLS 與 DASH 點播子集。不承諾任意 Blob、所有網站、DRM 影片或直播皆可下載；不能下載的會列出原因。
 
 這次已完整跑通 2,124 個分段的磁碟下載與 MP4 匯出，經驗整理在[匿名案例](docs/case-studies/001-browser-hls.md)。公開專案不包含該影片、網站識別碼或短效簽名網址。
 
@@ -20,10 +20,10 @@
 
 | 位置 | 責任 | 目前狀態 |
 |---|---|---|
-| `extension` | 未封裝的 Chrome 擴充功能，直接載入、沒有建置步驟 | 進行中；自動化測試中已能下載並存檔，尚未人工驗證、未發佈 |
+| `extension` | 未封裝的 Chrome 擴充功能，直接載入、沒有建置步驟 | 0.1.0；自動化測試中已能下載並存檔，尚未人工驗證、未發佈 |
 | `extension/src/core` | 純邏輯：清單、下載計畫、身分比對、命名、工作狀態與排程 | 已有測試 |
-| `extension/src/app` | 面向瀏覽器的模組，瀏覽器物件一律由外部注入 | 進行中 |
-| `test` | 單元測試、瀏覽器測試與能力關卡 | 進行中 |
+| `extension/src/app` | 面向瀏覽器的模組，瀏覽器物件一律由外部注入 | 已有單元與瀏覽器測試 |
+| `test` | 單元測試、瀏覽器測試、能力關卡與公開示範頁實測腳本 | 可執行 |
 | `experiments/browser-hls` | 已跑通的研究原型與測試 | 可執行，尚非產品 |
 | `docs` | 架構、研究、決策、貢獻與發佈規劃 | 已建立 |
 

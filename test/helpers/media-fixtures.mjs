@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SECONDS = 12;
 const LONG_LOOPS = 54;
 const run = (bin, args, cwd) => execFileSync(bin, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 });
@@ -82,6 +82,12 @@ export function mediaFixtures() {
   const dash = ['-f', 'dash', '-seg_duration', '2', '-init_seg_name', 'init-$RepresentationID$.m4s'];
   ff([...copy, ...dash, '-use_template', '1', '-use_timeline', '0', '-media_seg_name', 'chunk-$RepresentationID$-$Number%05d$.m4s', 'manifest.mpd'], path.join(root, 'dash-number'));
   ff([...copy, ...dash, '-use_template', '1', '-use_timeline', '1', '-media_seg_name', 'chunk-$RepresentationID$-$Time$.m4s', 'manifest.mpd'], path.join(root, 'dash-timeline'));
+  // FFmpeg names the first sound part by the time its priming samples start (-1024) while its own manifest says the
+  // timeline starts at 0. The file is given the name the manifest addresses; its bytes are untouched.
+  for (const name of fs.readdirSync(path.join(root, 'dash-timeline'))) {
+    const odd = /^(chunk-\d+-)-\d+(\.m4s)$/.exec(name);
+    if (odd) fs.renameSync(path.join(root, 'dash-timeline', name), path.join(root, 'dash-timeline', `${odd[1]}0${odd[2]}`));
+  }
   ff([...copy, '-f', 'dash', '-seg_duration', '2', '-single_file', '1', 'manifest.mpd'], path.join(root, 'dash-single'));
   fs.writeFileSync(path.join(root, 'other/encrypted.m3u8'), '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:2,\nseg-000.ts\n#EXT-X-ENDLIST\n');
   fs.writeFileSync(path.join(root, 'other/live.m3u8'), '#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:7\n#EXTINF:2,\nseg-000.ts\n#EXTINF:2,\nseg-001.ts\n');

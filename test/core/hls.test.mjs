@@ -104,3 +104,23 @@ test('resolved HLS URLs are capped: segments, init section, variants and renditi
   assert.equal(reason(() => selectHls('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' + 'v'.repeat(9000) + '.m3u8\n', BASE + 'm.m3u8')), 'url-too-long');
   assert.equal(reason(() => selectHls('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="' + 'a'.repeat(9000) + '"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv.m3u8\n', BASE + 'm.m3u8')), 'url-too-long');
 });
+
+// Found on a public vendor example (site survey, 2026-12-29): the default sound is inside the picture stream, and an alternate one has its own playlist.
+test('HLS master: when the default sound rendition has no address it is inside the variant, and no other rendition is fetched in its place', () => {
+  const master = '#EXTM3U\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Audio 1",AUTOSELECT=YES,DEFAULT=YES\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Audio 2",AUTOSELECT=NO,DEFAULT=NO,URI="alt/prog.m3u8"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="mp4a.40.2, avc1.4d401e",AUDIO="aud"\nv360.m3u8\n';
+  assert.equal(selectHls(master, BASE + 'master.m3u8').audio, null);
+  // No default named: the first of the group speaks for it, and here that one is in the variant too.
+  assert.equal(selectHls(master.replace('DEFAULT=YES', 'DEFAULT=NO'), BASE + 'master.m3u8').audio, null);
+  // The first has its own playlist: that is the sound.
+  const apart = master.replace('AUTOSELECT=YES,DEFAULT=YES', 'AUTOSELECT=YES,DEFAULT=YES,URI="main/prog.m3u8"');
+  assert.equal(selectHls(apart, BASE + 'master.m3u8').audio.url, BASE + 'main/prog.m3u8');
+});
+
+test('a playlist of key frames only is for scrubbing, not the programme: it is refused by name', () => {
+  const frames = '#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-I-FRAMES-ONLY\n#EXTINF:3,\n#EXT-X-BYTERANGE:1000@376\nmain.ts\n#EXT-X-ENDLIST\n';
+  assert.equal(reason(() => hlsTrack(frames, BASE + 'iframe_index.m3u8')), 'key-frames-only');
+  assert.deepEqual(describeHls(frames).unsupported, ['key-frames-only']);
+});

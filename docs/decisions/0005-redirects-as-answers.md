@@ -42,9 +42,9 @@ sites the user has enabled.
 
 ## Consequences
 
-- A download whose parts redirect is refused, once, with a reason. Following a redirect
-  after checking its target is not built; it would need the target, which this rule
-  removes, from another source (the `webRequest` events the extension already listens to).
+- A redirect the extension may not follow is refused, once, with a reason. Following one
+  after checking its target was added later the same day:
+  [ADR 0006](0006-checked-redirects.md).
 - Requests on sites the user has not enabled are not covered by the rule. The engine does
   not fetch there; reading a playlist a page loaded from such an address can still meet
   the Chromium behaviour.

@@ -207,3 +207,24 @@ test('a pinned request carries the pin in the extension\'s context; a context th
   assert.deepEqual([error.kind, error.reason], ['refused', 'unpinnable']);
   assert.equal(seen.length, 3, 'no request was made without the pin');
 });
+
+// Found on two public pages (site survey, 2026-12-29): manifests are sent compressed, and the announced length is the
+// compressed one, while the bytes that arrive are already unpacked. Both downloads stopped at once as "too large".
+test('an answer sent compressed is not measured against its announced length', async () => {
+  const packed = server(2500, { behave: () => ({ headers: { 'Content-Encoding': 'gzip', 'Content-Length': '900' } }) });
+  const opened = await openUnit({ fetch: packed.fetch, unit: 'https://a.example/seg-1.m4s', policy: ALLOW });
+  assert.equal(opened.expectedBytes, null, 'the length of the packed form says nothing about what arrives');
+  assert.equal(await drain(opened), 2500);
+  // Still bounded.
+  const endless = await openUnit({ fetch: packed.fetch, unit: 'https://a.example/seg-1.m4s', policy: ALLOW, maxBytes: 2000 });
+  assert.deepEqual(await failure(drain(endless)), { kind: 'too-large', status: null });
+
+  // A playlist read where the headers cannot all be seen (another origin, through the page): its text is whatever
+  // arrives, up to the limit, whatever length was announced.
+  const text = '#EXTM3U\n' + '#EXTINF:4,\nseg.ts\n'.repeat(200) + '#EXT-X-ENDLIST\n';
+  const data = new TextEncoder().encode(text);
+  const fetch = async () => ({ ok: true, status: 200, headers: new Headers({ 'content-length': '300' }), body: new ReadableStream({ start(controller) { controller.enqueue(data); controller.close(); } }) });
+  const transport = createTransport([{ name: 'extension', fetch }]);
+  assert.equal((await transport.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW })).text, text);
+  assert.equal((await failure(transport.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW, maxBytes: 1000 }))).kind, 'too-large');
+});

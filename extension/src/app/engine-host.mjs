@@ -7,7 +7,7 @@ import { createEngine } from './engine.mjs';
 import { openHandleStore } from './handle-store.mjs';
 import { openJobStore } from './job-store.mjs';
 import { pageFetch } from './page-fetch.mjs';
-import { keepRedirectsVisible } from './own-requests.mjs';
+import { followingFetch, keepRedirectsVisible, watchRedirects } from './own-requests.mjs';
 import { canPin, pinningFetch } from './pin.mjs';
 import { resolveTab } from './resolve.mjs';
 import { createSourceWatch } from './source-watch.mjs';
@@ -19,7 +19,8 @@ const SOURCE_LOOK_MS = 5000;
 export async function hostEngine({ chrome, root, indexedDB, locks, fetch, Request, spawn, estimate = null, onProgress = () => {}, onHost = () => {} }) {
   const jobs = await openJobStore(chrome.storage.local);
   const handles = openHandleStore(indexedDB);
-  const request = pinningFetch(fetch, Request);
+  // A redirect is taken by the extension itself, one checked step at a time (own-requests.mjs).
+  const request = followingFetch(pinningFetch(fetch, Request), watchRedirects(chrome));
   const pin = canPin(Request) ? 'option' : 'none';
   // A download that waits for its source is handed what its page shows, when that page is open; the engine decides whether it is the same video.
   const sources = createSourceWatch({ listJobs: () => jobs.list(), tabs: chrome.tabs, resolve: (tabId) => resolveTab({ chrome, fetch: request }, tabId), offer: (id, offers) => engine.offer(id, offers) });

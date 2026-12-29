@@ -65,10 +65,11 @@ export async function probeFile({ fetch, url, policy, signal }) {
  * Open one unit: an address (a whole resource) or { url, offset, length } (part of a file).
  * ifRange: the validator the earlier parts were fetched under. total: the file size learned earlier.
  * maxBytes: the most a whole resource may hold (a part of a stream by default; a whole file when asked).
+ * lengthUnknown: take whatever arrives, up to maxBytes, whatever length was announced (text, which servers send packed).
  * Returns { chunks, expectedBytes, validator }; `chunks` yields the bytes and throws a typed
  * error if the body is cut, stalls, or runs past what was asked for.
  */
-export async function openUnit({ fetch, unit, policy, signal, ifRange = null, total = null, idleMs = IDLE_MS, maxBytes = MAX_SEGMENT_BYTES }) {
+export async function openUnit({ fetch, unit, policy, signal, ifRange = null, total = null, idleMs = IDLE_MS, maxBytes = MAX_SEGMENT_BYTES, lengthUnknown = false }) {
   const ranged = typeof unit !== 'string';
   const url = ranged ? unit.url : unit;
   const headers = ranged ? { Range: `bytes=${unit.offset}-${unit.offset + unit.length - 1}`, ...(ifRange ? { 'If-Range': ifRange } : {}) } : {};
@@ -87,7 +88,9 @@ export async function openUnit({ fetch, unit, policy, signal, ifRange = null, to
     expectedBytes = unit.length;
   } else {
     if (response.status !== 200) throw refuse(transferError('invalid', { status: response.status }));
-    expectedBytes = /^\d+$/.test(facts.contentLength ?? '') ? Number(facts.contentLength) : null;
+    // A packed answer announces the length of its packed form; what arrives here is already unpacked.
+    const packed = lengthUnknown || !/^(identity)?$/i.test((response.headers.get('content-encoding') ?? '').trim());
+    expectedBytes = !packed && /^\d+$/.test(facts.contentLength ?? '') ? Number(facts.contentLength) : null;
     if (expectedBytes !== null && expectedBytes > maxBytes) throw refuse(transferError('too-large'));
   }
   if (!response.body) throw refuse(transferError('network'));
@@ -164,7 +167,7 @@ export function createTransport(contexts) {
   /** The whole text of a small resource (a playlist), through the same ladder. */
   async function readText({ url, policy, signal, maxBytes = MAX_MANIFEST_BYTES }) {
     return attempt(url, policy, async (fetch, own) => {
-      const opened = await openUnit({ fetch, unit: url, policy: own, signal, maxBytes });
+      const opened = await openUnit({ fetch, unit: url, policy: own, signal, maxBytes, lengthUnknown: true });
       const parts = [];
       let size = 0;
       for await (const chunk of opened.chunks) { parts.push(chunk); size += chunk.byteLength; }

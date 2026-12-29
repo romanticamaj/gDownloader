@@ -5,14 +5,21 @@
 //
 // The rules, in order:
 //   1. Only http(s) addresses are requested.
-//   2. No request follows a redirect; where it would land was never checked.
+//   2. The browser never follows a redirect for these requests; where it would land was never
+//      checked. The extension may take the step itself, once the address named passes
+//      `redirectInit` below: the same origin as asked (or the same host over https) as it
+//      was; any other origin without the session and only for a request pinned to public
+//      addresses; never from https down to http; never to a literally local address.
 //   3. The namer's own origin gets what the namer itself was given (a page: the session).
 //   4. Any other origin is requested only if the browser was seen loading that exact
-//      address, and then without the session.
+//      address, and then without the session. The address a video element has
+//      itself loaded counts as seen, with the page as the only witness (rule 5 applies).
 //   5. When the only witness of that load is the page itself, an address that is
 //      literally on the local network is refused unless the page is too.
 //   6. Once the user has asked for a download, the video's own address and the parts
 //      its playlist names may be fetched from other origins too, without the session,
+//      (and, when the user opens the panel on a page, what a playlist that could be read
+//      names — its qualities and a few of their parts, to describe and measure them)
 //      except that a page or playlist on the public web cannot send a request to a
 //      literally local address. The address must still have come from somewhere.
 //   7. A request made on the word of the public web is pinned to public addresses
@@ -46,6 +53,7 @@ function webUrl(value) {
  * loading this exact address. parent: the policy the naming playlist was read under.
  * witness: 'page' when only the page's own list of loads says so, not the browser.
  * intent: 'download' when the user has asked for the download this address is part of.
+ * 'describe' when the panel is describing a playlist and this address is named by it.
  */
 export function requestPolicy(target, { namedBy, observed = false, parent = null, witness = 'browser', intent = 'look' } = {}) {
   const url = webUrl(target);
@@ -55,7 +63,7 @@ export function requestPolicy(target, { namedBy, observed = false, parent = null
   const pinned = !targetLocal && !(by && isPrivateHost(by.hostname));
   if (by && by.origin === url.origin) return allow(parent ? parent.credentials : 'include', pinned);
   const local = targetLocal && !(by && isPrivateHost(by.hostname));
-  if (intent === 'download' && by && (!parent || parent.allowed)) {
+  if (by && (intent === 'download' ? (!parent || parent.allowed) : (intent === 'describe' && parent?.allowed === true))) {
     if (local) return refuse('private-network');
     if (by.protocol === 'https:' && url.protocol === 'http:') return refuse('insecure');
     return allow('omit', pinned);
@@ -85,4 +93,23 @@ export function isPrivateHost(hostname) {
   const dotted = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
   if (dotted) return v4(Number(dotted[1]), Number(dotted[2]));
   return host === 'localhost' || !host.includes('.') || /\.(localhost|local|internal|lan|home\.arpa)$/.test(host);
+}
+
+const MAX_REDIRECT_URL = 8192;
+
+/**
+ * Whether the extension may ask at `to` after `from`, asked with `init`, answered with a redirect there.
+ * Returns { allowed: true, init } with the options for that request, or { allowed: false, reason }.
+ */
+export function redirectInit(from, to, init) {
+  const source = webUrl(from);
+  const target = typeof to === 'string' && to.length <= MAX_REDIRECT_URL ? webUrl(to) : null;
+  if (!source || !target) return refuse('scheme');
+  if (source.protocol === 'https:' && target.protocol === 'http:') return refuse('insecure');
+  const sameHostUpgrade = source.protocol === 'http:' && target.protocol === 'https:' && source.hostname === target.hostname && target.port === '' && ['', '80'].includes(source.port);
+  if (source.origin === target.origin || sameHostUpgrade) return { allowed: true, init };
+  // Elsewhere: only when the browser itself keeps the request off this machine and the local network.
+  if (init?.targetAddressSpace !== 'public') return refuse('unpinned');
+  if (isPrivateHost(target.hostname)) return refuse('private-network');
+  return { allowed: true, init: { ...init, credentials: 'omit' } };
 }

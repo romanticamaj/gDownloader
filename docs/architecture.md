@@ -1,50 +1,66 @@
-# Architecture proposal
+# Architecture
 
-> Superseded in part: the workspace layout and toolchain below were replaced by the
-> [extension design of 2026-12-26](plans/2026-12-26-extension-design.md) and
-> [ADR 0003](decisions/0003-zero-bundler-extension.md). The lifecycle and trust-boundary
-> sections still apply. This document is rewritten when the first version is complete.
+Status: as built in version 0.1.0 (2026-12-29, unreleased). The first two sections
+describe the code as it is. The sections after them are the original proposal of
+November 2026; they still state the rules the code follows, but name some parts by
+their proposed names (an offscreen document, a side panel, a `media` package) that
+were built differently. Where they disagree with the two sections below, the two
+sections below are right. Decisions: [ADR 0001–0006](decisions).
 
-Status: proposed foundation; only the reference experiment is executable today.
-
-The [video experience spec](specs/video-download-experience.md) owns detailed
-requirements; the [acceptance matrix](testing/video-download-acceptance.md) owns
-verification gates. Folder/export changes are in
-[decision 0002](decisions/0002-destination-backends.md).
+The [video experience spec](specs/video-download-experience.md) owns the
+requirements; the [release checklist](testing/release-checklist.md) owns what was
+verified. The plan that was followed is the
+[extension design](plans/2026-12-26-extension-design.md).
 
 ## Dependency direction
 
 ```mermaid
 flowchart TD
-    UI[Side panel and options] --> APP[Extension application services]
-    APP --> CORE[core: job rules and scheduling]
-    APP --> MEDIA[media: classify, parse, plan]
-    UI --> COMPONENTS[ui: tokens and primitives]
-    MEDIA --> CORE
-    APP --> PLATFORM[Chrome / transport / OPFS adapters]
-    PLATFORM --> CORE
+    PAGES[panel.html, app.html, sw.js] --> APP[src/app: browser-facing modules]
+    CONTENT[src/content: scripts placed in web pages] -. messages .-> PAGES
+    APP --> CORE[src/core: pure rules]
+    APP --> VENDOR[vendor/mediabunny: container conversion]
 ```
 
-`core` cannot import Chrome APIs, DOM, React, `ui` or application services.
-`media` understands protocols and returns data/assembly plans; it does not start
-privileged browser requests itself. `ui` does not start transfers. The extension
-composition layer supplies transports, repositories, storage and export adapters.
+`extension/` is loaded as it is: native ES modules, no bundler, no build step
+([ADR 0003](decisions/0003-zero-bundler-extension.md)).
+
+- `src/core` holds the rules: recognising and parsing playlists, download plans,
+  request policy, job states, scheduling, naming, identity, outcomes. It uses no
+  Chrome, DOM, network or Node API; the package check refuses such a reference.
+  Parsing returns a plan; it never makes a request.
+- `src/app` executes: every module takes `chrome`, `fetch` and storage objects as
+  arguments, so the same code runs under fakes in unit tests and in the browser.
+- `src/content` is four plain scripts placed in pages the user has allowed: finding
+  video elements, drawing the on-video button, reporting to the extension, and
+  fetching a part on the extension's behalf where only the page is let in.
+- `vendor/` holds third-party files with their licence and a recorded hash.
 
 ## Runtime ownership
 
 | Context | Owns | Does not own |
 |---|---|---|
-| MV3 service worker | Permissions, capture listeners, Chrome downloads API, coordination | Sole in-memory copy of long-job state |
-| Side panel / options | User intent and presentation | Transfer lifetime |
-| One offscreen document per profile | Worker lifecycle, File-backed URLs and export leases | Direct calls to every Chrome API |
-| Worker | Segment execution, OPFS operations, media assembly | Arbitrary website-issued commands |
-| Optional page adapter | A narrowly scoped, explicitly enabled fetch/capture action | General privileged proxy or hidden account export |
+| Service worker (`sw.js`) | Remembering which playlists a tab loaded, placing page scripts on allowed sites, the badge, opening the downloads page, starting it again after a browser start when work is unfinished | Any download. It may be stopped at any time and nothing is lost |
+| Toolbar panel (`panel.html`) | Listing the videos of the current tab with their facts and size; handing a chosen video to the engine | Transfer lifetime. Closing it changes nothing |
+| Downloads page (`app.html`) | The engine: queue, requests, staging in the browser's private file system, conversion in a worker, the final save and its receipt; settings and the checks page | Privileges in web pages |
+| Worker inside the downloads page | Converting staged parts to one MP4 or M4A | Requests, storage layout |
+| Page scripts | Reporting video elements; a narrowly scoped fetch for one named download | A general proxy; reading the extension's storage |
 
-Offscreen documents have runtime messaging access, not the complete Chrome API;
-the service worker handles download API calls. Closing the panel must not cancel
-jobs. Service worker suspension, offscreen loss and browser shutdown are separate
-recovery cases, not events to hide with a keepalive promise.
-[Chrome offscreen reference](https://developer.chrome.com/docs/extensions/reference/api/offscreen)
+One downloads page at a time holds the engine, by a lock; a second tab shows the
+list without running anything. If no downloads page is open, nothing downloads, the
+panel says so, and its button brings the page back. Job records and staged parts
+survive closing the page and restarting the browser. There is no offscreen document.
+
+Two destinations exist and are never substituted for each other
+([ADR 0002](decisions/0002-destination-backends.md)): Chrome's Downloads, and a
+folder chosen with the system picker. A job completes only with the destination's
+own receipt. Requests follow one written policy (`src/core/request-policy.mjs`):
+the session goes only to the page's own origin, redirects are taken one checked step
+at a time ([ADR 0005](decisions/0005-redirects-as-answers.md),
+[0006](decisions/0006-checked-redirects.md)), and addresses learned from the public
+web are pinned to public addresses.
+
+# Original proposal (November 2026)
 
 ## Primary contracts to implement
 

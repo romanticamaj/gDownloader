@@ -29,9 +29,11 @@ export function selectHls(text, url, { maxHeight } = {}) {
   });
   if (!variants.length) throw unsupported('invalid-master');
   const { group, ...video } = atOrBelow(variants, maxHeight);
-  const renditions = audio.filter(a => a['GROUP-ID'] === group && a.URI);
+  // The rendition that plays by default speaks for the group. One without an address is carried
+  // inside the variant itself, and then no other rendition is fetched in its place.
+  const renditions = audio.filter(a => a['GROUP-ID'] === group);
   const chosen = renditions.find(a => a.DEFAULT === 'YES') || renditions[0];
-  return { video, audio: chosen ? { url: resolveUrl(chosen.URI, url), name: chosen.NAME || null } : null };
+  return { video, audio: chosen?.URI ? { url: resolveUrl(chosen.URI, url), name: chosen.NAME || null } : null };
 }
 
 function byteRange(value) {
@@ -51,6 +53,8 @@ export function hlsTrack(text, url, { maxRangeBytes = MAX_RANGE_BYTES } = {}) {
     if (/^#EXT-X-(SESSION-)?KEY:/.test(line)) { if (attributes(line).METHOD !== 'NONE') throw unsupported('encrypted'); }
     else if (line.startsWith('#EXT-X-BYTERANGE:')) pending = byteRange(line.slice(17));
     else if (line === '#EXT-X-DISCONTINUITY') throw unsupported('discontinuity');
+    // Key frames alone, for scrubbing: the same file as the programme, but not the programme.
+    else if (line === '#EXT-X-I-FRAMES-ONLY') throw unsupported('key-frames-only');
     else if (line.startsWith('#EXT-X-MAP:')) {
       const a = attributes(line), target = resolveUrl(a.URI, url), range = a.BYTERANGE ? byteRange(a.BYTERANGE) : null;
       const next = range ? { url: target, offset: range.offset ?? 0, length: range.length } : target;
@@ -90,6 +94,7 @@ export function describeHls(text) {
   flag(features, /^#EXT-X-BYTERANGE:/, 'byterange');
   flag(unsupported, /^#EXT-X-(SESSION-)?KEY:(?!METHOD=NONE)/, 'encrypted');
   flag(unsupported, /^#EXT-X-DISCONTINUITY$/, 'discontinuity');
+  flag(unsupported, /^#EXT-X-I-FRAMES-ONLY$/, 'key-frames-only');
   if (kind === 'hls-master') {
     const variants = [];
     list.forEach((line, i) => {

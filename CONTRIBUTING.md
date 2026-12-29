@@ -18,7 +18,8 @@ See [adding capabilities](docs/contributing/add-a-capability.md).
 
 1. Use Node.js 22 or newer.
 2. Run `npm ci` once, then `npm test` and `npm run check:ext`; run `npm run test:e2e` when a change touches the extension (needs `npx playwright install chromium`).
-3. Use Python 3 and FFmpeg/FFprobe only if testing the merge helper with local parts.
+3. Install FFmpeg/FFprobe to run the tests that decode a saved file (they skip themselves by name without it). Python 3 is needed for the repository check and the merge helper.
+   The large-file gates, the public-page survey and the screenshots are run by hand; see the [release checklist](docs/testing/release-checklist.md).
 4. Run `python3 scripts/check_repository.py` for local documentation links and the agent harness.
 5. Run `git diff --check` for whitespace errors.
 

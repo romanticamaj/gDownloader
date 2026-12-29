@@ -2,10 +2,12 @@
 
 ## Current phase
 
-This repository contains an extension under construction: a tested pure core, a
+This repository contains the extension at version 0.1.0: a tested pure core, a
 loadable MV3 extension, capability-gate evidence, and reference experiments. It
-downloads synthetic fixtures in automated Chromium tests; it is unreleased and not
-verified by hand. The status ledger says what exists.
+downloads synthetic fixtures in automated Chromium tests and was measured on public
+demo pages; it is unreleased and not verified by hand. The status ledger says what
+exists; `docs/testing/release-checklist.md` says what is tested, measured, or waiting
+for the owner (待站長確認). Do not turn a waiting item into a claim.
 Start with `docs/plans/2026-11-17-project-foundation.md` and `docs/roadmap.md`.
 For video work, read `docs/specs/video-download-experience.md` and map changes to
 `docs/testing/video-download-acceptance.md` before implementation.
@@ -59,7 +61,10 @@ git diff --check
 
 `npm run gate:mux -- --hours 4 --decode` reruns the container-conversion gate; it needs
 FFmpeg and about 15 GB of free space and is not part of CI. `npm run gate:big -- --hours 1,2,4 --decode`
-reruns the large-file gate through the extension itself, with the same needs. `npm run build` writes a
+reruns the large-file gate through the extension itself, with the same needs. `node test/survey/run.mjs --out <file>`
+opens public demo pages with the extension loaded and records what was listed and saved; it needs the
+network and FFmpeg, keeps no media, is not part of CI, and its record is `docs/testing/site-survey.md`.
+`GD_SHOTS=1 node --test test/e2e/design.e2e.mjs test/e2e/overlay.e2e.mjs` rewrites `docs/design/screens`. `npm run build` writes a
 reproducible zip to `dist/`. The extension has no build step: `extension/` is loaded as-is.
 A permission change is made in four places together (see `extension/store/permissions.md`).
 `.github/workflows/ci.yml` runs the unit and package checks on Linux/macOS with Node.js

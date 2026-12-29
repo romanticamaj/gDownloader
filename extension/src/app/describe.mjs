@@ -29,7 +29,7 @@ function choices(list) {
 const total = (parts) => parts.reduce((sum, part) => ({ bytes: sum.bytes + part.bytes, low: sum.low + part.low, high: sum.high + part.high }), { bytes: 0, low: 0, high: 0 });
 
 async function trackSize(fetch, track, namedBy, parent) {
-  const size = (resource) => sizeOf(fetch, resource, requestPolicy(typeof resource === 'string' ? resource : resource.url, { namedBy, parent }));
+  const size = (resource) => sizeOf(fetch, resource, requestPolicy(typeof resource === 'string' ? resource : resource.url, { namedBy, parent, intent: 'describe' }));
   if (track.file) {
     const whole = await size(track.file);
     return whole ? { bytes: whole.bytes, low: whole.bytes, high: whole.bytes, from: 'header' } : null;
@@ -64,7 +64,9 @@ async function describeFile({ fetch, option, element, policy }) {
  * preferHeight: the quality asked for in the settings, used when no choice was made.
  */
 export async function describeOption({ fetch, option, element = {}, frameUrl, variant = null, preferHeight = null }) {
-  const policy = requestPolicy(option.url, { namedBy: frameUrl, observed: option.evidence === 'observed', witness: option.witness ?? 'browser' });
+  // What a video element has itself loaded was fetched by the browser, though only the page says so (rule 4).
+  const playing = option.evidence === 'element' && option.loaded === true;
+  const policy = requestPolicy(option.url, { namedBy: frameUrl, observed: playing || option.evidence === 'observed', witness: playing ? 'page' : option.witness ?? 'browser' });
   if (!policy.allowed) return refused('unreadable');
   if (option.kind === 'file') return describeFile({ fetch, option, element, policy });
   const text = await playlistText(fetch, option.url, policy);
@@ -75,7 +77,7 @@ export async function describeOption({ fetch, option, element = {}, frameUrl, va
   let plan;
   try {
     plan = await buildPlan({ url: option.url, text, maxHeight: chosen?.height, loadText: async (url) => {
-      const child = await playlistText(fetch, url, requestPolicy(url, { namedBy: option.url, parent: policy }));
+      const child = await playlistText(fetch, url, requestPolicy(url, { namedBy: option.url, parent: policy, intent: 'describe' }));
       if (child === null) throw unsupported('unreadable');
       return child;
     } });

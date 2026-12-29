@@ -4,11 +4,11 @@
 repository instructions; Claude reads the same rules through the `@AGENTS.md`
 import in `CLAUDE.md`. Keep those rules in one place.
 
-Implementation is planned in the [M0–M4 task plan](../superpowers/plans/2026-11-17-extension-implementation.md).
-Resume from the [status/evidence ledger](../implementation/status.md), initially T0.
-That ledger includes a copyable future `/goal` and the parallel ownership rules.
-The plan specifies TDD cycles, contract/file ownership, commands to create and
-browser/native/large-output gates; those future commands are not available yet.
+Implementation followed the [extension design](../plans/2026-12-26-extension-design.md);
+the November M0–M4 plan is superseded. Resume from the
+[status/evidence ledger](../implementation/status.md) and the
+[release checklist](../testing/release-checklist.md), which separates what is tested,
+what was measured by hand, and what waits for the owner.
 
 ## A useful task handoff
 
@@ -36,8 +36,8 @@ For video tasks, include requirement IDs from the
 source/access context, selected representation, document/source epoch, destination
 backend, checkpoint and actual completion condition. State whether evidence comes
 from the prototype, an installed extension or a release environment. A docs check
-does not validate these behaviors. Keep pending product checks pending until the
-workspace and real test commands exist.
+does not validate these behaviors. Keep an unconfirmed item unconfirmed until
+someone has actually done it.
 
 ## Commands available now
 
@@ -49,9 +49,15 @@ python3 scripts/check_repository.py
 git diff --check
 ```
 
-The first command checks the prototype only. Python media-helper execution needs
-FFmpeg/FFprobe and completed local parts; it is not part of the current Node CI
-suite. No TypeScript product build or browser E2E command exists yet.
+`npm test` runs the core, the app modules with fakes, the package check and the
+reference experiments; `npm run test:e2e` loads the unpacked extension in Playwright's
+Chromium against a local mock site. Tests that decode a saved file need FFmpeg and
+FFprobe and report themselves skipped without them. There is no build step.
+
+Run by hand, never in CI: `npm run gate:big` and `npm run gate:mux` (large files),
+`node test/survey/run.mjs --out <file>` (public demo pages; needs the network, keeps
+no media), `GD_SHOTS=1 node --test test/e2e/design.e2e.mjs test/e2e/overlay.e2e.mjs`
+(screenshots) and `npm run build` (the zip). See the release checklist for when.
 
 Personal plugins and hosted AI tools are optional. A contributor must be able to
 understand and verify a PR with ordinary local tooling. Agent-generated changes

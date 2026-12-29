@@ -102,6 +102,26 @@ test('the panel lists the videos of a page with their facts, choices, measured s
   } finally { await t.close(); }
 });
 
+test('a plain video whose file is on another origin than its page is listed with its size and offered for download', { skip }, async () => {
+  const t = await setup();
+  try {
+    const media = t.mount('cdn', 'file');
+    const elsewhere = media.url('clip.mp4', { host: t.site.url('').replace('127.0.0.1', 'localhost').replace(/\/$/, '') });
+    assert.notEqual(new URL(elsewhere).origin, new URL(t.site.url('/')).origin);
+    t.site.page('plain', `<h1>Plain</h1><video id="v" muted src="${elsewhere}" style="width:320px;height:180px"></video>`, { title: 'Plain' });
+    const { page, tabId } = await t.visit('plain');
+    await page.waitForFunction(() => document.getElementById('v').readyState >= 1);
+    const panel = await t.panel(tabId);
+    await settled(panel);
+    assert.deepEqual(await panel.locator('.video').evaluateAll((nodes) => nodes.map((node) => node.dataset.state)), ['ready']);
+    const size = fs.statSync(path.join(t.fixtures.root, 'file/clip.mp4')).size;
+    const found = await estimate(card(panel, 0));
+    assert.deepEqual([found.from, found.bytes], ['header', size]);
+    assert.equal(await card(panel, 0).getByRole('button', { name: 'Download' }).isEnabled(), true);
+    assert.deepEqual(t.ext.problems, []);
+  } finally { await t.close(); }
+});
+
 test('two possible sources ask for a choice; what cannot be downloaded says why; a silent player says what to do', { skip }, async () => {
   const t = await setup();
   try {

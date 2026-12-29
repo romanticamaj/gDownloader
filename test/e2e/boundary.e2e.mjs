@@ -8,12 +8,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mediaFixtures } from '../helpers/media-fixtures.mjs';
+import { decodeErrors, hasFfmpeg, mediaFixtures, probe } from '../helpers/media-fixtures.mjs';
 import { startSite } from '../helpers/mock-site.mjs';
 import { BENCH, MOCK_HOSTS, eventually, launchExtension, patched } from './helpers/extension.mjs';
 
 const PLAYER = '<style>video { display: block; width: 640px; height: 360px; }</style><video id="a" muted></video>';
 
+const skip = hasFfmpeg() ? false : 'needs ffmpeg and ffprobe';
 async function world({ without = [] } = {}) {
   const fx = mediaFixtures();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'gdl-boundary-'));
@@ -235,6 +236,33 @@ const redirects = async ([bad, good]) => {
   clearTimeout(timer);
   return { answers: answers.join(' '), next };
 };
+
+test('a redirect that stays on its own origin is followed by the extension itself, one checked step at a time, and the saved file is whole', { skip }, async () => {
+  const w = await world();
+  try {
+    const app = await w.ext.open('app.html');
+    await app.getByRole('button', { name: 'English' }).click();
+    const bench = await w.ext.open(BENCH);
+    // Every part of the stream answers "go to the store", and the store answers once more "go to the node": two steps each.
+    const node = w.mount('node', 'hls-ts');
+    const store = w.mount('store', 'hls-ts');
+    const front = w.mount('front', 'hls-ts');
+    store.fail(/seg-\d+\.ts/, { status: 307, location: (file) => node.url(file), times: 1000 });
+    front.fail(/seg-\d+\.ts/, { status: 302, location: (file) => store.url(file), times: 1000 });
+    const answer = await bench.evaluate((request) => chrome.runtime.sendMessage({ type: 'job-enqueue', request }),
+      { title: 'Moved', pageUrl: w.site.url('/p/watch'), videoKey: 'moved', destination: { backend: 'downloads', folder: '' }, details: { container: { value: 'mp4', from: 'manifest' } },
+        candidate: { url: front.url('index.m3u8'), kind: 'hls', evidence: 'observed', frameUrl: w.site.url('/p/watch') } });
+    assert.equal(answer?.ok, true, JSON.stringify(answer));
+    const done = await eventually(async () => (await w.jobs(bench)).find((job) => job.id === answer.job.id), (job) => ['completed', 'failed', 'waiting'].includes(job?.state), 60000);
+    assert.deepEqual([done.state, done.reason, done.detail], ['completed', null, null]);
+    const made = probe(path.join(w.saved, done.receipt.name));
+    assert.deepEqual([made.video.packets, made.audio.packets, decodeErrors(path.join(w.saved, done.receipt.name))], [w.fx.reference.video.packets, w.fx.reference.audio.packets, 0]);
+    const parts = (name) => w.site.requestsFor(new RegExp(`^/m/${name}/seg-`)).filter((entry) => entry.method === 'GET');
+    assert.deepEqual([parts('front').length, parts('store').length, parts('node').length], [6, 6, 6], 'each part: asked, sent on, sent on again, fetched');
+    assert.ok(parts('node').every((entry) => entry.status === 200 || entry.status === 206));
+    assert.deepEqual(w.ext.problems, []);
+  } finally { await w.close(); }
+});
 
 test('a server that keeps redirecting cannot wear the connection to its host out: each answer arrives as a 3xx status and the host still answers', async () => {
   const w = await world();

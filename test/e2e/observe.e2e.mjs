@@ -177,3 +177,44 @@ test('a video first met while its load is already under way is not mistaken for 
     assert.deepEqual(brief(result.videos[0]), ['ready', null, [['master.m3u8', 'hls', 'observed']]], 'the playlist fetched just before belongs to this load');
   } finally { await t.close(); }
 });
+
+// Found on a public media wiki page (site survey, 2026-12-29).
+test('a player that starts its element twice: the playlist fetched in between belongs to the video now playing, by its length, and not to idle elements beside it', { skip }, async () => {
+  const t = await setup();
+  try {
+    const stream = t.mount('stream', 'hls-fmp4');
+    const other = t.mount('other', 'other');
+    t.site.page('twice', `${PLAYER}<video id="v" muted width="640" height="360"></video><video id="idle" width="320" height="180"></video><script>
+      window.twice = async (playlist, init, seconds) => {
+        const video = document.getElementById('v');
+        attach(video);
+        await new Promise((r) => setTimeout(r, 50));
+        await load(playlist);
+        const source = new MediaSource();
+        video.src = URL.createObjectURL(source);
+        await new Promise((r) => source.addEventListener('sourceopen', r, { once: true }));
+        const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.42c00c,mp4a.40.2"');
+        buffer.appendBuffer(await (await fetch(init)).arrayBuffer());
+        await new Promise((r) => buffer.addEventListener('updateend', r, { once: true }));
+        source.duration = seconds;
+      };
+    </script>`);
+    const { page, tabId } = await t.open('twice');
+    assert.equal((await eventually(() => resolve(t.app, tabId), (result) => result.ok && result.videos.length === 2)).videos.length, 2);
+    const text = fs.readFileSync(path.join(t.fixtures.root, 'hls-fmp4/index.m3u8'), 'utf8');
+    const seconds = [...text.matchAll(/#EXTINF:([\d.]+)/g)].reduce((sum, match) => sum + Number(match[1]), 0);
+    await page.evaluate(([playlist, init, length]) => window.twice(playlist, init, length), [stream.url('index.m3u8'), stream.url('init.mp4'), seconds]);
+    const result = await eventually(() => resolve(t.app, tabId), (value) => value.videos.some((video) => video.state === 'ready'), 8000);
+    const playing = result.videos.find((video) => video.source.kind === 'blob');
+    const idle = result.videos.find((video) => video.source.kind === 'none');
+    assert.ok(playing.previousStartedAt !== null && playing.startedAt > playing.previousStartedAt, 'the element was started twice');
+    assert.ok(Math.abs(playing.duration - seconds) < 0.5, `the element has its length: ${playing.duration}`);
+    assert.deepEqual(brief(playing), ['ready', null, [['index.m3u8', 'hls', 'observed']]]);
+    assert.deepEqual(brief(idle), ['needs-playback', 'no-source', []], 'the element that loaded nothing is not offered the other one\'s playlist');
+    // A playlist of another length fetched before the next start is still the previous video's.
+    await page.evaluate(async (url) => { await window.load(url); window.attach(document.getElementById('v')); }, other.url('index.m3u8'));
+    const next = await eventually(() => resolve(t.app, tabId), (value) => value.videos.find((video) => video.id === playing.id)?.key !== playing.key);
+    assert.deepEqual(brief(next.videos.find((video) => video.id === playing.id)), ['needs-playback', 'no-source', []]);
+    assert.deepEqual(t.ext.problems, []);
+  } finally { await t.close(); }
+});

@@ -1,12 +1,16 @@
 # Roadmap
 
-Status as of 2026-11-17: public foundation and executable reference experiment.
-Versions below are goals, not published releases or promised dates.
+Status as of 2026-12-29: the extension exists at version 0.1.0, unreleased. A checked
+box below means **extension-tested**: an automated test loaded the unpacked extension
+in Playwright's Chromium and passed. It does not mean release-verified; what only a
+person can check is listed, unconfirmed, in the
+[release checklist](testing/release-checklist.md). Versions are goals, not published
+releases or promised dates.
 
-Execution is broken into M0–M4 in the
-[implementation plan](superpowers/plans/2026-11-17-extension-implementation.md).
-The [status ledger](implementation/status.md) owns task progress and executed
-evidence; initially T0 is ready and all product tasks are pending.
+Tasks and their evidence are in the [status ledger](implementation/status.md); the
+plan they follow is the [extension design](plans/2026-12-26-extension-design.md).
+The November [implementation plan](superpowers/plans/2026-11-17-extension-implementation.md)
+is superseded.
 
 ## Foundation — current
 
@@ -17,43 +21,50 @@ evidence; initially T0 is ready and all product tasks are pending.
 - [x] Set the repository owner and enable GitHub private vulnerability reporting.
 - [x] Share one agent harness through AGENTS.md and CLAUDE.md.
 - [x] Configure reference-test and documentation CI.
-- [ ] Finalize the product implementation decisions through the capability spike.
+- [x] Finalize the product implementation decisions through the capability spike (ADR 0003–0006).
 - [ ] Publish a dedicated private conduct contact before scaling community support.
 
 ## Capability spike — first implementation
 
-- [ ] Validate installed-extension video/frame/shadow discovery and source association.
+- [x] Validate installed-extension video/frame/shadow discovery and source association. (G-detect)
 - [ ] Prove bounded creator-context Blob byte transport or document its supported subset.
+  Not built: a Blob address is used to classify a video, never fetched as a file.
 - [ ] Validate chosen-directory selection in an extension page, handle recovery and export receipts.
-- [ ] Test source leases, refresh-provider identity and stale-response fencing with a controlled clock/server.
-- [ ] Create a reproducible TypeScript/WXT/React workspace with lockfile.
-- [ ] Validate MV3 service worker, offscreen/worker messaging and durable job records.
-- [ ] Validate OPFS segment and seekable output storage on supported Chrome versions.
+  Automation reaches a remembered handle and the waiting state; the system picker needs a person. (G-dir)
+- [x] Test source leases, refresh-provider identity and stale-response fencing with a controlled clock/server.
+- [x] Decide the workspace: native ES modules without a bundler (ADR 0003); the lockfile pins Playwright only.
+- [x] Validate the MV3 service worker, worker messaging and durable job records. The engine runs in the
+  downloads page, not an offscreen document.
+- [x] Validate OPFS segment and seekable output storage. (G-stage, Chromium 161 only)
 - [x] Save a generated greater-than-2-GB output through Chrome downloads; verify actual saved bytes. (G-big, Chromium 161)
 - [ ] Verify the same large-file and permission/failure gates for the chosen-directory backend.
-- [ ] Retry final export without segment redownload; test the object URL lease lifetime.
-- [ ] Measure memory as input length grows; record the support floor and any browser limits.
-- [ ] Make an explicit architecture decision if the browser-only path fails these gates.
+- [x] Retry final export without segment redownload.
+- [ ] Measure the object URL lease lifetime on its own.
+- [x] Measure memory as input length grows. (G-mux, G-big: 1, 2 and 4 hours)
+- [x] The browser-only path passed its gates for Downloads; no fallback decision was needed.
 
 ## v0.1 — a useful Chrome extension
 
-- [ ] Per-video upper-right action with frame/SPA lifecycle and accessible fallback.
-- [ ] Video-specific title suggestions, editable safe names and collision reservations.
-- [ ] Persistent multi-job queue with global/per-job resource budgets and fairness.
-- [ ] Automatic page-level list of detected videos with capability states.
-- [ ] Media details and labelled size/space estimates before enqueueing.
-- [ ] Side panel and downloads page: discovered resources, queue and history.
-- [ ] Guided source reacquisition for waiting jobs.
-- [ ] Ordinary HTTP(S) native Downloads and managed chosen-folder transports.
-- [ ] Clear, completed, muxed MPEG-TS HLS VOD adapter.
-- [ ] Nonstandard playlist-name detection with bounded user-authorized probing.
-- [ ] Limited concurrency, finite retries, cancellation and checkpoint recovery.
-- [ ] Fresh source attachment with validated identity, or an honest unrecoverable state.
-- [ ] Known-expiry checks and refresh where a provider exists; retained work otherwise.
+- [x] Per-video upper-right action with frame/SPA lifecycle and accessible fallback.
+- [x] Video-specific title suggestions, editable safe names and collision reservations.
+- [x] Persistent multi-job queue with global/per-job resource budgets and fairness.
+- [x] Automatic page-level list of detected videos with capability states.
+- [x] Media details and labelled size/space estimates before enqueueing.
+- [x] Toolbar panel and downloads page: discovered resources, queue and history.
+- [x] Guided source reacquisition for waiting jobs.
+- [x] Ordinary HTTP(S) files saved through Chrome's Downloads.
+- [ ] The same into a chosen folder: the code runs against a stand-in; a real folder is unconfirmed.
+- [x] Clear, completed, muxed MPEG-TS HLS VOD adapter.
+- [x] Nonstandard playlist-name detection with bounded user-authorized probing.
+- [x] Limited concurrency, finite retries, cancellation and checkpoint recovery.
+- [x] Fresh source attachment with validated identity, or an honest unrecoverable state.
+- [x] Known-expiry checks and refresh where a provider exists; retained work otherwise.
 - [ ] Explicit Downloads/chosen-folder modes with permission and disconnected-target recovery.
-- [ ] Quota, storage cleanup and final-save errors with actionable UI.
-- [ ] English/Traditional Chinese strings, keyboard flows and accessible contrast.
-- [ ] Synthetic E2E fixtures and a short reproducible demo.
+  Downloads and the waiting state are tested; a renamed or unplugged folder is unconfirmed.
+- [x] Quota, storage cleanup and final-save errors with actionable UI.
+- [x] English/Traditional Chinese strings, keyboard flows and accessible contrast.
+- [x] Synthetic E2E fixtures.
+- [ ] A short reproducible demo.
 
 Release gate: a new user can install an unpacked build, download a supported
 fixture and find a verified file without opening DevTools. Closing the panel and
@@ -67,13 +78,14 @@ advertised; MediaSource-backed HLS is not proof of generic Blob transfer.
 ## v0.2 — broaden media support
 
 In this order, chosen on 2026-12-25 to widen the set of ordinary sites that work.
-Items 1–4 have **prototype-tested** reference code in `experiments/media-fetch`
-(see [online samples](testing/online-samples.md)); none is in the extension.
+Items 1–4 are in the extension and **extension-tested** against synthetic fixtures;
+their reference code remains in `experiments/media-fetch`
+(see [online samples](testing/online-samples.md)).
 
-1. [ ] Direct HTTP(S) files with validated Range resume, as the most common case.
-2. [ ] HLS fMP4 with an initialization section and a separate audio rendition.
-3. [ ] A documented DASH subset: static, single period, SegmentTemplate by number or timeline.
-4. [ ] HLS and DASH byte-range addressing: EXT-X-BYTERANGE, and single-file DASH
+1. [x] Direct HTTP(S) files with validated Range resume, as the most common case.
+2. [x] HLS fMP4 with an initialization section and a separate audio rendition.
+3. [x] A documented DASH subset: static, single period, SegmentTemplate by number or timeline.
+4. [x] HLS and DASH byte-range addressing: EXT-X-BYTERANGE, and single-file DASH
    representations (SegmentBase or a byte-range SegmentList) fetched as whole files.
 5. [ ] Live capture as a separate capability: record a live HLS/DASH window while it
    plays, and tab/stream recording through browser capture APIs with explicit user
@@ -105,8 +117,10 @@ There is no desktop/native/plugin runtime commitment yet.
 - Large-file regression: generated media, quota behavior, memory and final export.
 - CI: lint/typecheck/test/build once those commands exist. Pin action revisions;
   use minimal workflow permissions. No fake badges or percentage targets.
-- Current CI covers only the executable reference tests and repository documentation;
-  product builds, browser E2E and large-file stress gates remain future work.
+- The CI workflow runs the unit and package checks on Linux/macOS with Node.js 22/24,
+  the browser tests on Linux, and the documentation check, on pushes to `main` and on
+  pull requests. It has not yet run on GitHub with the extension in it; local runs are
+  the evidence so far. Large-file gates and the site survey are run by hand.
 - Release: reviewed permission diff, reproducible ZIP, changelog, third-party notices,
   install/recovery docs and a compatibility matrix supported by tests.
 

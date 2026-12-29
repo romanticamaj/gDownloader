@@ -8,6 +8,7 @@ import { downloadRequest, sendToEngine } from './enqueue.mjs';
 import { stalledWork } from './keep-going.mjs';
 import { loadPrefs, resolveMode } from './prefs.mjs';
 import { pageFetch } from './page-fetch.mjs';
+import { followingFetch, watchRedirects } from './own-requests.mjs';
 import { pinningFetch } from './pin.mjs';
 import { resolveTab } from './resolve.mjs';
 import { unwatchSite, watchSite } from './site-access.mjs';
@@ -15,7 +16,7 @@ import { renderPanel } from './view/panel.mjs';
 
 const LOOKS_AT_ONCE = 3;
 const FOCUS_FRESH_MS = 15000;
-const request = pinningFetch((...args) => fetch(...args), Request);
+const request = followingFetch(pinningFetch((...args) => fetch(...args), Request), watchRedirects(chrome));
 
 const params = new URLSearchParams(location.search);
 const named = Number(params.get('tab'));

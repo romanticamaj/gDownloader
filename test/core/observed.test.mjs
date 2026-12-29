@@ -198,3 +198,67 @@ test('an option found only through the page\'s own list of loads says so; one th
   const { options } = resolveOptions(candidate, observed, described);
   assert.deepEqual(options.map((item) => [item.url.slice(-6), item.evidence, item.witness]).sort(), [['a.m3u8', 'observed', 'page'], ['b.m3u8', 'observed', 'browser']]);
 });
+
+// Found on a public vendor example (site survey, 2026-12-29): the player also loaded the key-frame playlist its master names,
+// and because that one has a length, it was taken for the programme.
+test('the key-frame playlists a master names are part of it, and one met alone is not offered as the video', () => {
+  const text = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nhi/index.m3u8\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=1,URI="hi/iframe_index.m3u8"\n';
+  const found = describeManifest(text, 'https://c.example/v/master.m3u8');
+  assert.deepEqual(found.children, ['https://c.example/v/hi/index.m3u8', 'https://c.example/v/hi/iframe_index.m3u8']);
+  const frames = describeManifest('#EXTM3U\n#EXT-X-I-FRAMES-ONLY\n#EXTINF:3,\n#EXT-X-BYTERANGE:1000@376\nmain.ts\n#EXT-X-ENDLIST\n', 'https://c.example/v/hi/iframe_index.m3u8');
+  assert.equal(found.unsupported, null);
+  assert.equal(frames.unsupported, 'key-frames-only');
+  const observed = [seen('https://c.example/v/master.m3u8'), seen('https://c.example/v/hi/iframe_index.m3u8')];
+  const resolved = resolveOptions(candidate({ duration: 3 }), observed, { 'https://c.example/v/master.m3u8': found, 'https://c.example/v/hi/iframe_index.m3u8': frames });
+  assert.deepEqual([resolved.state, resolved.options.map((item) => item.url)], ['ready', ['https://c.example/v/master.m3u8']]);
+});
+
+// Found on a public player page (site survey, 2026-12-29): each fetch of the master signs its variants' addresses anew, in the query.
+test('a variant the player loaded is still its master\'s when only the query differs from what the master says now', () => {
+  const m = 'https://stream.example/abc.m3u8';
+  const described = { [m]: master(['https://edge.example/tok1/rendition.m3u8?sig=fresh', 'https://edge.example/tok2/rendition.m3u8?sig=fresh']),
+    'https://edge.example/tok1/rendition.m3u8?sig=old': media(), 'https://edge.example/tok2/rendition.m3u8?sig=old': media(), 'https://ads.example/tok1/rendition.m3u8?sig=old': media() };
+  const observed = [seen(m), seen('https://edge.example/tok1/rendition.m3u8?sig=old'), seen('https://edge.example/tok2/rendition.m3u8?sig=old')];
+  assert.deepEqual(states(resolveOptions(candidate(), observed, described)), ['ready', null, [['abc.m3u8', 'hls', 'observed']]]);
+  // The same path on another host is someone else's, and stays a choice.
+  assert.equal(resolveOptions(candidate(), [...observed, seen('https://ads.example/tok1/rendition.m3u8?sig=old')], described).state, 'ambiguous');
+  // Where master and variants share one path and differ by query alone, the query is what tells them apart.
+  const q = 'https://one.example/play.m3u8?id=7';
+  const byQuery = { [q]: master(['https://one.example/play.m3u8?id=7&q=720']), 'https://one.example/play.m3u8?id=7&q=720': media(), 'https://one.example/play.m3u8?id=9': media() };
+  assert.deepEqual(states(resolveOptions(candidate(), [seen(q), seen('https://one.example/play.m3u8?id=7&q=720')], byQuery)), ['ready', null, [['play.m3u8?id=7', 'hls', 'observed']]]);
+  assert.equal(resolveOptions(candidate(), [seen(q), seen('https://one.example/play.m3u8?id=9')], byQuery).state, 'ambiguous', 'another query on that path is not a variant the master named');
+});
+
+// Found on a public media wiki page (site survey, 2026-12-29): the player gives its element a source, fetches the
+// playlist, and gives the element a source again a moment later. The playlist was listed under two idle elements
+// of the page and not under the one playing it.
+test('a playlist fetched during a start the player abandoned is this video\'s only on proof: its length is the length now playing', () => {
+  const described = { 'https://c.example/v.mpd': media(634.6), 'https://c.example/old': media(600) };
+  const restarted = (extra = {}) => candidate({ epoch: 2, startedAt: 60000, previousStartedAt: 59900, duration: 634.6, ...extra });
+  assert.deepEqual(states(resolveOptions(restarted(), [seen('https://c.example/v.mpd', 59950)], described)), ['ready', null, [['v.mpd', 'hls', 'observed']]]);
+  assert.equal(resolveOptions(restarted({ duration: null }), [seen('https://c.example/v.mpd', 59950)], described).state, 'needs-playback', 'no length yet: no proof');
+  assert.equal(resolveOptions(restarted(), [seen('https://c.example/old', 59950)], described).state, 'needs-playback', 'another length: the previous video\'s');
+  assert.equal(resolveOptions(restarted(), [seen('https://c.example/v.mpd', 40000)], described).state, 'needs-playback', 'long before: not looked at');
+  // A master has no length of its own; a quality of it that was loaded has.
+  const viaChild = { 'https://c.example/m': master(['https://c.example/hi?sig=2']), 'https://c.example/hi?sig=1': media(634.2) };
+  assert.deepEqual(states(resolveOptions(restarted(), [seen('https://c.example/m', 59950), seen('https://c.example/hi?sig=1', 59960)], viaChild)), ['ready', null, [['m', 'hls', 'observed']]]);
+  // What arrived after the start still outranks it.
+  assert.deepEqual(states(resolveOptions(restarted(), [seen('https://c.example/v.mpd', 59950), seen('https://c.example/old', 60100)], described)), ['ready', null, [['old', 'hls', 'observed']]]);
+});
+
+test('an element that has loaded nothing does not take the playlist a playing element of the same page was matched with', () => {
+  const described = { 'https://c.example/v.mpd': media(634.6), 'https://c.example/spare': media(60) };
+  const playing = candidate({ id: 'v1', key: 'k1', epoch: 2, startedAt: 60000, previousStartedAt: 59900, duration: 634.6 });
+  const idle = (id) => candidate({ id, key: id, source: { kind: 'none', url: null, state: 'needs-playback', reason: 'no-source' } });
+  const [a, b, c] = resolveAll([playing, idle('v3'), idle('v4')], [seen('https://c.example/v.mpd', 59950)], described);
+  assert.deepEqual([a, b, c].map((item) => [item.state, item.options.length]), [['ready', 1], ['needs-playback', 0], ['needs-playback', 0]]);
+  // The qualities of a master that was taken go with it.
+  const viaMaster = { 'https://c.example/m': master(['https://c.example/hi?sig=2']), 'https://c.example/hi?sig=1': media(634.6) };
+  const both = resolveAll([playing, idle('v3')], [seen('https://c.example/m', 59950), seen('https://c.example/hi?sig=1', 59960)], viaMaster);
+  assert.deepEqual(both.map((item) => [item.state, item.options.map((option) => option.url.split('/').pop())]), [['ready', ['m']], ['needs-playback', []]]);
+  // With no playing element to own it, an idle one may still be offered what the page fetched ahead of playback.
+  assert.equal(resolveAll([idle('v3')], [seen('https://c.example/v.mpd', 59950)], described)[0].state, 'ready');
+  // And a playlist the playing element was not matched with stays available to it.
+  const [, spare] = resolveAll([playing, idle('v3')], [seen('https://c.example/v.mpd', 59950), seen('https://c.example/spare', 100)], described);
+  assert.deepEqual(states(spare), ['ready', null, [['spare', 'hls', 'observed']]]);
+});

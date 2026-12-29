@@ -77,6 +77,20 @@ accepted: a file or playlist on another origin that the page only names is liste
 without details until it plays; a playlist that needs the session on a third-party
 origin, or that answers with a redirect, is listed as unreadable rather than described.
 
+Changed on 2026-12-29 after the [site survey](../testing/site-survey.md) of public pages,
+each with a failing test first: the address a video element has itself loaded counts as
+seen, on the page's word and without the session; when the panel describes a playlist
+it could read, the qualities and the few parts that playlist names may be read on other
+origins, without the session and never on the local network; a redirect is followed by
+the extension one checked step at a time ([ADR 0006](../decisions/0006-checked-redirects.md)).
+Matching changed in three ways: qualities are grouped with their master by address
+without the query (servers sign them anew on each fetch); a playlist fetched during a
+start the player abandoned is taken only when its length is the length the element now
+has, within a second; and an element that has loaded nothing does not take a playlist
+that a playing element of the same page was matched with. The first of these rests on
+addresses and proves nothing about content: identity at reattach is still decided by
+saved bytes.
+
 ## G-transport — pass, 2026-12-29
 
 Measured by `test/e2e/transport.e2e.mjs` in Playwright's Chromium 161 on macOS arm64

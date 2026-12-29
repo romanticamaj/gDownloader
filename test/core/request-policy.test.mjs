@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPrivateHost, requestPolicy, requestInit } from '../../extension/src/core/request-policy.mjs';
+import { isPrivateHost, redirectInit, requestInit, requestPolicy } from '../../extension/src/core/request-policy.mjs';
 
 const page = 'https://site.example/watch';
 const SESSION = { allowed: true, credentials: 'include', redirect: 'error', addressSpace: 'public' };
@@ -111,4 +111,41 @@ test('the request options carry the pin, and never follow a redirect or use a ca
   assert.deepEqual(requestInit({ allowed: true, credentials: 'omit', redirect: 'error', addressSpace: 'public' }), { credentials: 'omit', redirect: 'error', cache: 'no-store', targetAddressSpace: 'public' });
   assert.deepEqual(requestInit({ allowed: true, credentials: 'include', redirect: 'error' }), { credentials: 'include', redirect: 'error', cache: 'no-store' });
   assert.throws(() => requestInit({ allowed: false, reason: 'scheme' }), /not allowed/);
+});
+
+// A redirect is followed by the extension itself, one step at a time, and only to an address that passes these checks.
+test('where a redirect may lead: the same origin as it was; elsewhere without the session and only when pinned to public addresses; never down to plain http', () => {
+  const pinned = { credentials: 'include', redirect: 'error', cache: 'no-store', targetAddressSpace: 'public', headers: { Range: 'bytes=0-99' } };
+  const local = { credentials: 'include', redirect: 'error', cache: 'no-store' };
+  const to = (from, target, init) => redirectInit(from, target, init);
+  // The same origin: asked exactly as before, range and all.
+  assert.deepEqual(to('https://a.example/v/1.mp4', 'https://a.example/store/1.mp4', pinned), { allowed: true, init: pinned });
+  // The same host over https instead of http: the usual upgrade.
+  assert.deepEqual(to('http://a.example/v/1.mp4', 'https://a.example/v/1.mp4', pinned), { allowed: true, init: pinned });
+  // Another origin: the session stays behind, the pin stays on.
+  assert.deepEqual(to('https://a.example/v/1.mp4', 'https://node7.cdn.example/1.mp4', pinned), { allowed: true, init: { ...pinned, credentials: 'omit' } });
+  // Never from https down to http, on the same host or another.
+  assert.deepEqual([to('https://a.example/v', 'http://a.example/v', pinned), to('https://a.example/v', 'http://b.example/v', pinned)], [{ allowed: false, reason: 'insecure' }, { allowed: false, reason: 'insecure' }]);
+  // A public request is not led to an address that is literally local; the pin covers names that only resolve there.
+  for (const target of ['https://192.168.1.1/x', 'http://localhost/x', 'https://router.lan/x', 'https://[::1]/x']) assert.deepEqual(to('http://a.example/v', target, { ...pinned }), { allowed: false, reason: 'private-network' }, target);
+  // A request that was not pinned (a local page vouched for it) stays on its own origin.
+  assert.deepEqual(to('http://127.0.0.1:8000/v/1.ts', 'http://127.0.0.1:8000/w/1.ts', local), { allowed: true, init: local });
+  assert.deepEqual(to('http://127.0.0.1:8000/v/1.ts', 'http://localhost:8000/v/1.ts', local), { allowed: false, reason: 'unpinned' });
+  assert.deepEqual(to('http://127.0.0.1:8000/v/1.ts', 'https://cdn.example/1.ts', local), { allowed: false, reason: 'unpinned' });
+  // Not the web, not an address, or absurdly long.
+  for (const target of ['file:///etc/hosts', 'data:text/plain,x', 'javascript:alert(1)', 'not an address', '', null, `https://a.example/${'x'.repeat(9000)}`]) assert.equal(to('https://a.example/v', target, pinned).allowed, false, String(target).slice(0, 30));
+});
+
+// Found on a public player page (site survey, 2026-12-29): the master is on one host and every quality it names on another.
+test('describing a playlist the user opened the panel on: what it names may be read on other origins, as for a download, and only what a readable playlist names', () => {
+  const master = 'https://stream.example/abc.m3u8';
+  const read = { allowed: true, credentials: 'omit', redirect: 'error', addressSpace: 'public' };
+  const describe = { namedBy: master, parent: read, intent: 'describe' };
+  assert.deepEqual(requestPolicy('https://edge.example/tok/rendition.m3u8?sig=1', describe), { allowed: true, credentials: 'omit', redirect: 'error', addressSpace: 'public' });
+  assert.deepEqual(requestPolicy('https://edge.example/tok/seg-1.ts', { ...describe, namedBy: 'https://edge.example/tok/rendition.m3u8?sig=1' }).allowed, true);
+  for (const target of ['http://192.168.1.1/x.m3u8', 'http://localhost/x.m3u8']) assert.deepEqual(requestPolicy(target, describe), { allowed: false, reason: 'private-network' }, target);
+  assert.deepEqual(requestPolicy('http://edge.example/tok/rendition.m3u8', describe), { allowed: false, reason: 'insecure' });
+  // Not for the address the page itself offered, and not under a playlist that could not be read.
+  assert.deepEqual(requestPolicy('https://edge.example/x.m3u8', { namedBy: 'https://site.example/watch', intent: 'describe' }), { allowed: false, reason: 'unobserved' });
+  assert.deepEqual(requestPolicy('https://edge.example/x.m3u8', { namedBy: master, parent: { allowed: false, reason: 'unobserved' }, intent: 'describe' }), { allowed: false, reason: 'unobserved' });
 });

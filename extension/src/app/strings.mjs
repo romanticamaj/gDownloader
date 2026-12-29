@@ -104,7 +104,7 @@ const en = {
 
   'block.insecure': 'the page is secure and this address is not',
   'block.private-network': 'the address points into a private network',
-  'block.redirect': 'the server sends a part of it to another address, and addresses that were not checked are not followed',
+  'block.redirect': 'the server sends a part of it to another address, and that address is not one the extension may follow',
   'block.scheme': 'the address is not a web address',
   'block.unobserved': 'the address was not seen on the page it is said to come from',
   'block.unknown': 'the address is not one this extension will fetch',
@@ -113,6 +113,7 @@ const en = {
   'reason.protected': 'it is protected by DRM',
   'reason.live': 'it is a live stream that has not ended',
   'reason.discontinuity': 'it is spliced from several streams',
+  'reason.key-frames-only': 'this list holds only the still frames used for scrubbing, not the video itself',
   'reason.multi-period': 'it is split into several periods',
   'reason.multiple-init': 'its format changes midway',
   'reason.segment-list': 'its segment list uses a layout that is not supported yet',
@@ -384,7 +385,7 @@ const zh = {
 
   'block.insecure': '頁面是安全連線，而這個位址不是',
   'block.private-network': '這個位址指向私人網路',
-  'block.redirect': '伺服器把其中一段轉到另一個位址，而沒有檢查過的位址不會跟著去',
+  'block.redirect': '伺服器把其中一段轉到另一個位址，而那個位址不在可以跟隨的範圍內',
   'block.scheme': '這個位址不是網頁位址',
   'block.unobserved': '這個位址並沒有出現在它聲稱來自的頁面上',
   'block.unknown': '這個位址不是本擴充功能會去抓的',
@@ -393,6 +394,7 @@ const zh = {
   'reason.protected': '受 DRM 保護',
   'reason.live': '是還沒結束的直播',
   'reason.discontinuity': '由多段不同的串流接成',
+  'reason.key-frames-only': '這份清單只有拖曳預覽用的關鍵影格，不是影片本身',
   'reason.multi-period': '分成多個時段',
   'reason.multiple-init': '中途更換了格式',
   'reason.segment-list': '分段清單的寫法目前不支援',

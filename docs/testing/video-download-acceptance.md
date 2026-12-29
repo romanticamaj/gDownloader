@@ -1,8 +1,9 @@
 # Video download acceptance and evidence
 
-Status: planned product coverage, 2026-11-17. IDs refer to the
-[experience spec](../specs/video-download-experience.md). No product test in this
-matrix has run yet. Prototype-only evidence is listed separately below.
+Status: the matrix below defines the items (2026-11-17, extended 2026-12-25). IDs
+refer to the [experience spec](../specs/video-download-experience.md). As of
+2026-12-29 each item is mapped to passing extension tests, or to the owner's manual
+list, in the [release checklist](release-checklist.md) §4; that file owns the results.
 
 ## Required test environments
 
@@ -18,7 +19,7 @@ matrix has run yet. Prototype-only evidence is listed separately below.
 Do not require live video sites, real cookies, signed URLs or copyrighted media.
 Keep generated large fixtures and outputs outside Git.
 
-## Product matrix — all pending
+## Product matrix
 
 E20–E24 were added on 2026-12-25 from [case 002](../case-studies/002-token-path-hls.md).
 
