@@ -75,6 +75,8 @@ export async function openUnit({ fetch, unit, policy, signal, ifRange = null, to
   const headers = ranged ? { Range: `bytes=${unit.offset}-${unit.offset + unit.length - 1}`, ...(ifRange ? { 'If-Range': ifRange } : {}) } : {};
   const { response, control, release } = await send(fetch, url, { policy, headers, signal });
   const refuse = (error) => { control.abort(); release(); return error; };
+  // A playlist that arrived from another origin than the one asked: its addresses would be judged by the wrong origin.
+  if (lengthUnknown && response.crossedOrigin) throw refuse(transferError('refused', { reason: 'redirect' }));
   const facts = headerFacts(response);
   const validator = validatorOf(facts);
 

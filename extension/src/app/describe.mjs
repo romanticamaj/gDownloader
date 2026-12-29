@@ -75,17 +75,23 @@ export async function describeOption({ fetch, option, element = {}, frameUrl, va
   // What the user picked for this video; else the best at or under their preferred quality; else the best there is.
   const chosen = variants.find((item) => item.id === variant) ?? (preferHeight && variants.length ? atOrBelow(variants, preferHeight) : null) ?? variants[0] ?? null;
   let plan;
+  // Each part is judged under the playlist that named it, as the engine does: a quality on another host is not
+  // the master, and what it names gets neither the master's session nor the master's standing.
+  const namers = [];
   try {
     plan = await buildPlan({ url: option.url, text, maxHeight: chosen?.height, loadText: async (url) => {
-      const child = await playlistText(fetch, url, requestPolicy(url, { namedBy: option.url, parent: policy, intent: 'describe' }));
+      const own = requestPolicy(url, { namedBy: option.url, parent: policy, intent: 'describe' });
+      const child = await playlistText(fetch, url, own);
       if (child === null) throw unsupported('unreadable');
+      namers.push({ url, policy: own });
       return child;
     } });
   } catch (error) {
     return refused(error?.reason ?? 'unreadable');
   }
   const info = plan.tracks[0].info ?? {};
-  const sizes = await Promise.all(plan.tracks.map((track) => trackSize(fetch, { ...track, duration: track.duration ?? plan.duration }, option.url, policy)));
+  const sizes = await Promise.all(plan.tracks.map((track, index) => { const namer = namers[index] ?? { url: option.url, policy };
+    return trackSize(fetch, { ...track, duration: track.duration ?? plan.duration }, namer.url, namer.policy); }));
   const sum = sizes.every(Boolean) ? total(sizes) : null;
   const from = sizes.every((size) => size?.from === 'manifest') ? 'manifest' : sizes.every((size) => size?.from === 'header') ? 'header' : 'probe';
   return { variants, variant: chosen?.id ?? null, unsupported: null,

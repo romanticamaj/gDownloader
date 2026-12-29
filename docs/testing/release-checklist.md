@@ -16,15 +16,15 @@ claimed to work.
 
 ```sh
 npm ci
-npm test                         # 413 tests: core, app logic with fakes, package check, reference experiments
+npm test                         # 417 tests: core, app logic with fakes, package check, reference experiments
 npm run check:ext                # permissions, core purity, locale parity, vendored hashes, package contents
 npm run test:e2e                 # 89 tests: the unpacked extension in Chromium against the mock site
 python3 scripts/check_repository.py
 git diff --check
 ```
 
-Last run, 2026-12-29: 413 pass, 0 fail, 0 skipped; package check PASS (93 files,
-1,273,576 bytes); 89 pass, 0 fail, 0 skipped (117 s); repository check PASS. FFmpeg
+Last run, 2026-12-29: 417 pass, 0 fail, 0 skipped; package check PASS (93 files,
+1,274,993 bytes); 89 pass, 0 fail, 0 skipped (132 s); repository check PASS. FFmpeg
 and FFprobe were present, so no test skipped itself; without them the tests that
 decode a saved file report themselves skipped by name.
 
@@ -81,19 +81,19 @@ that for a closed page; a killed process was not tried.
 
 ## 4. Acceptance items E01–E24
 
-"Partly" means the listed tests pass and the rest of the row is in section 6 or
-named as untested here.
+"Partly" means the listed tests pass and the rest of the row is on the owner's list
+in section 6, under the number given.
 
 | Item | Result | Tests |
 |---|---|---|
-| E01 | Partly. Initial, late, replaced and reloaded elements, navigation, and the button following a scroll are tested. Resizing the window is not | `detect.e2e`, `overlay.e2e`, `panel.e2e` "the badge counts videos…" |
+| E01 | Partly. Initial, late, replaced and reloaded elements, navigation, and the button following a scroll are tested. Resizing the window is not: M15 | `detect.e2e`, `overlay.e2e`, `panel.e2e` "the badge counts videos…" |
 | E02 | Tested: cross-origin frames, `srcdoc`/`about:blank`/`blob:` frames, open and closed shadow trees, no access, access withdrawn | `detect.e2e`, `site-access.e2e` |
-| E03 | Partly. Keyboard order, focus, 320 px reflow, the restricted-page state. Native fullscreen and picture-in-picture are not tested; the toolbar panel is the documented way in there | `a11y.e2e`, `design.e2e` |
-| E04 | Partly. MediaSource with HLS and DASH, `srcObject`, protected and encrypted sources. A revoked Blob address is not tested; a Blob address is never treated as a file | `observe.e2e`, `candidates.test` |
-| E05 | Partly. Two players, a pre-roll, a late playlist, a switched video, and a candidate going stale when its element, document or source changes. A source changing in the instant between looking and pressing Download is not tested as such | `observe.e2e`, `panel.e2e`, `detect.e2e`, `candidates.test` |
-| E06 | Partly, with fakes: asking twice for the same video gives the same job, and a request repeated until the engine answers is not doubled. Rapid clicks in the browser, and a restart in the middle of asking, are not tested | `engine.test` "asking twice for the same video gives the same job…", `enqueue.test` |
+| E03 | Partly. Keyboard order, focus, 320 px reflow, the restricted-page state. Native fullscreen and picture-in-picture are not tested; the toolbar panel is the documented way in there: M16 | `a11y.e2e`, `design.e2e` |
+| E04 | Partly. MediaSource with HLS and DASH, `srcObject`, protected and encrypted sources. A revoked Blob address is not tested (M17); a Blob address is never treated as a file | `observe.e2e`, `candidates.test` |
+| E05 | Partly. Two players, a pre-roll, a late playlist, a switched video, and a candidate going stale when its element, document or source changes. A source changing in the instant between looking and pressing Download is not tested as such: M18 | `observe.e2e`, `panel.e2e`, `detect.e2e`, `candidates.test` |
+| E06 | Partly, with fakes: asking twice for the same video gives the same job, and a request repeated until the engine answers is not doubled. Rapid clicks in the browser, and a restart in the middle of asking, are not tested: M19 | `engine.test` "asking twice for the same video gives the same job…", `enqueue.test` |
 | E07 | Tested | `naming.test`, `panel-model.test`, `panel.e2e` "…and a safe name", `boundary.e2e` "…a title cannot place the file" |
-| E08 | Tested for Downloads in the browser and for a chosen folder with a stand-in; a real chosen folder is 待站長確認 | `destinations.e2e`, `destinations.test`, `space.e2e` "the disk the file goes to is full…" |
+| E08 | Partly. Tested for Downloads in the browser and for a chosen folder with a stand-in; a real chosen folder: M4–M6 | `destinations.e2e`, `destinations.test`, `space.e2e` "the disk the file goes to is full…" |
 | E09 | Tested: active-job limit, six requests at once, three per download, buffered-bytes limit (unit). Memory against length: measured, G-big | `engine.e2e`, `scheduler.test`, `settings.e2e` |
 | E10 | Tested: pause and cancel of one job, closed page, stopped service worker, browser restart, one engine at a time, fenced stale writes | `engine.e2e`, `keep-going.e2e`, `stage.e2e`, `job.test` |
 | E11 | Tested | `transport.test`, `transfer.test`, `engine.e2e` "a plain file…", `assemble.e2e` (no-206 refusal) |
@@ -101,12 +101,12 @@ named as untested here.
 | E13 | Tested with a controllable clock (unit): a stated deadline, queue delay, unknown deadline, clock set back. No expiry is guessed from an address | `lease.test`, `engine.test` "a stated deadline is checked when the download starts…" |
 | E14 | Tested: expiry mid-transfer, an ordinary refusal, a busy server asking to wait, no page to ask | `source-refresh.e2e`, `engine.e2e`, `design.e2e` "a stopped row…", `outcome.test` |
 | E15 | Tested | `source-refresh.e2e`, `identity.test`, `reattach.test`, `job.test` |
-| E16 | 待站長確認. Automation reaches: a folder handle remembered across a restart, and waiting — not falling back — when it may not be written | `destinations.e2e` "G-dir, as far as automation reaches…" |
-| E17 | Tested for Downloads; chosen folder with a stand-in only | `destinations.e2e`, `space.e2e`, `destinations.test` |
-| E18 | Measured for Downloads (G-big: 4 h, 3,072,175,680 B in, 2,986,547,718 B saved and decoded; peak renderer memory 399–677 MB over 1–4 h). Chosen folder: 待站長確認 | `npm run gate:big` |
+| E16 | 待站長確認: M4–M6. Automation reaches: a folder handle remembered across a restart, and waiting — not falling back — when it may not be written | `destinations.e2e` "G-dir, as far as automation reaches…" |
+| E17 | Partly. Tested for Downloads; chosen folder with a stand-in only: M4–M6 | `destinations.e2e`, `space.e2e`, `destinations.test` |
+| E18 | Measured for Downloads (G-big: 4 h, 3,072,175,680 B in, 2,986,547,718 B saved and decoded; peak renderer memory 399–677 MB over 1–4 h). Chosen folder: 待站長確認, M7 | `npm run gate:big` |
 | E19 | Tested | `boundary.e2e` (eight tests), `engine.e2e` "a public-looking name that resolves to this machine…", `request-policy.test` |
 | E20 | Tested | `observe.e2e`, `panel.e2e`, `observer.test` |
-| E21 | Partly. Provenance of each field, unknown stays unknown, probe budget, refusing to start without room. That the estimate range contains the final size is not asserted by a test; the site survey records both numbers | `describe.test`, `estimate.test`, `panel.e2e`, `space.e2e` |
+| E21 | Partly. Provenance of each field, unknown stays unknown, probe budget, refusing to start without room. That the estimate range contains the final size is not asserted by a test; the site survey records both numbers: M20 | `describe.test`, `estimate.test`, `panel.e2e`, `space.e2e` |
 | E22 | Tested | `downloads-page.e2e` |
 | E23 | Tested | `source-refresh.e2e`, `identity.test`, `engine.test` "two videos that open with the same parts…" |
 | E24 | Tested | `assemble.e2e` "E24 in the browser: 324 parts…" |
@@ -119,10 +119,10 @@ named as untested here.
 | R2 | Met | Section 1 |
 | R3 | Met | Sections 2 and 3, with the untested cases named |
 | R4 | Met: all six have a record. G-detect pass with a chooser fallback; G-transport pass; G-stage pass; G-mux pass; G-big pass for Downloads; G-dir and G-big for a chosen folder are "needs user interaction" | capability evidence |
-| R5 | Met in the sense the gate defines: each item is mapped to passing tests or to section 6 | Section 4 |
+| R5 | Met: each item is mapped to passing tests, and every part of an item that no test covers is a numbered entry in section 6 | Sections 4 and 6 |
 | R6 | Met for Downloads | capability evidence, G-big |
 | R7 | Met: 13 public pages, 9 saved and decoded | [site survey](site-survey.md), run of 2026-12-29 |
-| R8 | Met with one stated exception: the on-video button has one look by design, so it has two languages, not four combinations. Contrast and keyboard checks are tests | `docs/design/screens` (73 images), `a11y.e2e`, `design.e2e` |
+| R8 | Met: every state of the panel, the downloads page and the on-video button in dark/light × en/zh-TW. The button has one look by design; its four pictures per state show that it is the same under both colour schemes. Contrast and keyboard checks are tests | `docs/design/screens` (77 images), `a11y.e2e`, `design.e2e`, `overlay.e2e` |
 | R9 | Met | Section 7 |
 | R10 | Listed, every item 待站長確認 | Section 6 |
 
@@ -147,12 +147,18 @@ account, which automation here does not have.
 | M12 | VoiceOver through the panel and the downloads page; Windows high-contrast mode | States and changes are spoken; nothing is conveyed by colour alone |
 | M13 | Read the [privacy policy draft](../../extension/store/privacy-policy.md) and the seven points in the [policy review](../../extension/store/policy-review.md) | Agree or change; nothing is submitted to a store by this repository |
 | M14 | Push the branch and watch the CI workflow | It has never run on GitHub; local runs are the only evidence so far |
+| M15 | Resize the window and the player while the on-video button is shown (E01) | The button stays on the video's top right corner |
+| M16 | Put a video into native fullscreen and into picture-in-picture (E03) | The button may be hidden there; the toolbar panel still lists the video and no focus is trapped |
+| M17 | A page whose player revokes its Blob address after attaching it (E04) | Listed as any page-fed player: by its playlist, or "press play"; never offered as a file |
+| M18 | Press Download at the moment the page switches to another video (E05) | The download is the video that was listed, or it is refused; never silently the other one |
+| M19 | Click Download many times quickly; close the downloads page while doing so (E06) | One entry in the queue, one file |
+| M20 | For a few downloads, compare the size the panel stated with the saved file (E21) | The file is inside the stated range, or within a few percent of an "about" figure. Survey of 2026-12-29: 20.98 MB against "6.1 to 26.3 MB"; 60.4 MB against "about 56.6 MB", 7 % over |
 
 ## 7. Package
 
 `npm run build` writes `dist/gdownloader-0.1.0.zip` from `extension/` as it is; there
-is no build step. Built twice on 2026-12-29: both 436,311 bytes, identical byte for
-byte, SHA-256 `d891f7ab292f54c87778c0d6a938d3c0e66e1971297e48b34b34e0376e6188f8`,
+is no build step. Built twice on 2026-12-29: both 436,855 bytes, identical byte for
+byte, SHA-256 `c65cefed97c1011f259ff20e01f27d74a0305c5caea6d835b00e16ef75969a9e`,
 93 files. The zip is not committed and is not a release: no tag, no store listing.
 
 ## 8. Known limits
@@ -162,6 +168,8 @@ byte, SHA-256 `d891f7ab292f54c87778c0d6a938d3c0e66e1971297e48b34b34e0376e6188f8`
   public addresses; that branch is covered by unit tests, not by a browser test,
   because local test hosts are never public. Requests made through the page do not
   follow redirects.
+- A playlist that answers with a redirect to another origin is not read; only media
+  bytes may arrive that way (ADR 0006). Such a video is listed as unreadable.
 - The rule that keeps a refused redirect from stalling a host applies to hosts the
   extension has access to.
 - The preferred quality decides what the panel offers first; it does not change a

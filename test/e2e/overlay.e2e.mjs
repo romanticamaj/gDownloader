@@ -42,6 +42,19 @@ test('the on-video button sits on the video, survives the page styles and report
           style: await call('function () { const s = getComputedStyle(this); return [s.backgroundColor, s.fontFamily]; }'), focus: () => call('function () { this.focus(); }') };
       }));
     };
+    // The button has one look, made to sit on a picture; the pictures show it under both system colour schemes
+    // and in both languages all the same, so that "one look" is something seen and not only said.
+    const shoot = async (state, labels) => {
+      if (!shots) return;
+      for (const scheme of ['dark', 'light']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        for (const [locale, label] of Object.entries(labels)) {
+          await page.evaluate(([text, now]) => window.big.update({ label: text, state: now }), [label, state]);
+          await page.screenshot({ path: path.join(shots, `overlay-${state}-${scheme}-${locale}.png`), clip: { x: 0, y: 0, width: 720, height: 440 } });
+        }
+      }
+      await page.evaluate(([text, now]) => window.big.update({ label: text, state: now }), [labels.en, state]);
+    };
     const found = await buttons();
     assert.deepEqual(found.map((item) => item.name), ['Download'], 'one named button; a video too small to aim at gets none');
     const [{ box, style, focus }] = found;
@@ -54,23 +67,12 @@ test('the on-video button sits on the video, survives the page styles and report
     await focus();
     await page.keyboard.press('Enter');
     assert.equal(await page.evaluate(() => window.activated), 2, 'pointer and keyboard both activate');
-    if (shots) await page.screenshot({ path: path.join(shots, 'overlay-ready.png'), clip: { x: 0, y: 0, width: 720, height: 440 } });
-    // The button has one look, made to sit on a picture: no light or dark form. Its words follow the language.
-    if (shots) {
-      await page.evaluate(() => window.big.update({ label: '下載', state: 'ready' }));
-      await page.screenshot({ path: path.join(shots, 'overlay-ready-zh-TW.png'), clip: { x: 0, y: 0, width: 720, height: 440 } });
-      await page.evaluate(() => window.big.update({ label: 'Download', state: 'ready' }));
-    }
+    await shoot('ready', { en: 'Download', 'zh-TW': '下載' });
     await page.evaluate(() => window.big.update({ label: 'In queue', state: 'queued' }));
     const [queued] = await buttons();
     assert.deepEqual([queued.name, queued.disabled], ['In queue', true]);
     assert.ok(Math.abs(queued.box.x + queued.box.width - (box.x + box.width)) < 1, 'stays anchored to the right edge when its label changes');
-    if (shots) await page.screenshot({ path: path.join(shots, 'overlay-queued.png'), clip: { x: 0, y: 0, width: 720, height: 440 } });
-    if (shots) {
-      await page.evaluate(() => window.big.update({ label: '已在佇列', state: 'queued' }));
-      await page.screenshot({ path: path.join(shots, 'overlay-queued-zh-TW.png'), clip: { x: 0, y: 0, width: 720, height: 440 } });
-      await page.evaluate(() => window.big.update({ label: 'In queue', state: 'queued' }));
-    }
+    await shoot('queued', { en: 'In queue', 'zh-TW': '已在佇列' });
     await page.evaluate(() => window.scrollTo(0, 30));
     await page.waitForTimeout(150);
     const [moved] = await buttons();

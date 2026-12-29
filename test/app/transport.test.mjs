@@ -228,3 +228,13 @@ test('an answer sent compressed is not measured against its announced length', a
   assert.equal((await transport.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW })).text, text);
   assert.equal((await failure(transport.readText({ url: 'https://cdn.example/v.m3u8', policy: ALLOW, maxBytes: 1000 }))).kind, 'too-large');
 });
+
+test('a playlist reached through another origin is refused as a redirect; media bytes reached that way are taken', async () => {
+  const text = new TextEncoder().encode('#EXTM3U\n#EXTINF:4,\nseg-1.ts\n#EXT-X-ENDLIST\n');
+  const fetch = async () => Object.assign({ ok: true, status: 200, crossedOrigin: true, headers: new Headers({ 'content-length': String(text.length) }),
+    body: new ReadableStream({ start(controller) { controller.enqueue(text); controller.close(); } }) });
+  const transport = createTransport([{ name: 'extension', fetch }]);
+  const refused = await transport.readText({ url: 'https://a.example/v.m3u8', policy: ALLOW }).then(() => null, (error) => [error.kind, error.reason]);
+  assert.deepEqual(refused, ['refused', 'redirect']);
+  assert.equal(await drain(await openUnit({ fetch, unit: 'https://a.example/seg-1.ts', policy: ALLOW })), text.length);
+});

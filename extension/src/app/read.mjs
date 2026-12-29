@@ -14,6 +14,8 @@ async function readUpTo(fetch, url, limit, ranged, policy) {
   try {
     const response = await fetch(url, { ...requestInit(policy), signal: control.signal, headers: ranged ? { Range: `bytes=0-${limit - 1}` } : {} });
     if (!response.ok || !response.body) return null;
+    // Text names further addresses; from another origin than the one asked, they would be judged by the wrong one.
+    if (response.crossedOrigin) { await response.body.cancel().catch(() => {}); return null; }
     const reader = response.body.getReader();
     const chunks = [];
     let size = 0;

@@ -78,13 +78,19 @@ export function followingFetch(fetch, redirects, { maxHops = 3 } = {}) {
   return async (url, init) => {
     let at = url;
     let options = init;
+    let crossed = false;
+    // What is read as a playlist names further addresses, and those are judged by where the playlist was asked
+    // for. An answer that came from another origin says so, and the readers of text refuse it (read.mjs, transport.mjs).
+    const mark = (response) => { if (crossed) { try { Object.defineProperty(response, 'crossedOrigin', { value: true }); } catch { return null; } } return response; };
     for (let hop = 0; ; hop += 1) {
-      const response = await fetch(at, options);
+      const response = mark(await fetch(at, options));
+      if (response === null) throw new TypeError('redirected answer could not be marked');
       if (!REDIRECTS.has(response.status) || hop >= maxHops) return response;
       const to = await redirects.targetOf(at);
       const next = to ? redirectInit(at, to, options) : null;
       if (!next?.allowed) return response;
       await response.body?.cancel().catch(() => {});
+      if (new URL(to).origin !== new URL(url).origin) crossed = true;
       at = to;
       options = next.init;
     }

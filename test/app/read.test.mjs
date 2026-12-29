@@ -37,3 +37,11 @@ test('the size of a file whose range header is hidden comes from a second look t
   assert.deepEqual(await sizeOf(site.fetch, 'https://cdn.example/seg-1.ts', POLICY), { bytes: 750000, type: 'video/mp2t' });
   assert.deepEqual(site.calls.map((call) => [call.range, call.aborted]), [['bytes=0-0', true], [null, true]]);
 });
+
+test('a playlist that arrived from another origin than the one asked is not read: its addresses would be judged by the wrong origin', async () => {
+  const text = new TextEncoder().encode('#EXTM3U\n#EXTINF:4,\n/account/export.ts\n#EXT-X-ENDLIST\n');
+  const answer = (crossedOrigin) => async () => Object.assign({ ok: true, status: 200, headers: new Headers({ 'content-length': String(text.length) }),
+    body: new ReadableStream({ start(controller) { controller.enqueue(text); controller.close(); } }) }, crossedOrigin ? { crossedOrigin: true } : {});
+  assert.match(await playlistText(answer(false), 'https://a.example/v.m3u8', POLICY), /^#EXTM3U/);
+  assert.equal(await playlistText(answer(true), 'https://a.example/v.m3u8', POLICY), null);
+});

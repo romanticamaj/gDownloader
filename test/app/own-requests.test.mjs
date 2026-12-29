@@ -110,3 +110,17 @@ test('the listener is only set once the extension may see some site: before that
   w.answer('https://a.example/v/1.mp4', 302, '/store/1.mp4');
   assert.equal(await redirects.targetOf('https://a.example/v/1.mp4'), 'https://a.example/store/1.mp4');
 });
+
+// Security review of 2026-12-29: text read after a redirect to another origin would have its relative
+// addresses resolved, and its standing judged, as if it had come from the address first asked.
+test('an answer reached through another origin says so; one that stayed on its origin does not', async () => {
+  const w = watched();
+  const redirects = watchRedirects(w.chrome, { waitMs: 0 });
+  await redirects.ready;
+  const site = origin({ 'https://a.example/v.m3u8': 302, 'https://other.example/v.m3u8': 200, 'https://a.example/w.m3u8': 302, 'https://a.example/store/w.m3u8': 200 });
+  w.answer('https://a.example/v.m3u8', 302, 'https://other.example/v.m3u8');
+  w.answer('https://a.example/w.m3u8', 302, '/store/w.m3u8');
+  const fetch = followingFetch(site.fetch, redirects);
+  assert.equal((await fetch('https://a.example/v.m3u8', PINNED)).crossedOrigin, true);
+  assert.notEqual((await fetch('https://a.example/w.m3u8', PINNED)).crossedOrigin, true);
+});

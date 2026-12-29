@@ -45,6 +45,11 @@ extension asks at the address named — itself, with a new request — if
 - The note and the answer travel separately; the extension waits up to 0.4 s for the
   note. If it does not come, the redirect is refused as before.
 - Requests made through the page relay are the page's own: they still fail on a redirect.
+- Only media bytes may arrive from another origin than the one asked. A playlist that
+  does is not read (`redirect`): the addresses it names are resolved and judged by where
+  it was asked for, so text from elsewhere could borrow that origin's standing and the
+  user's session there. Found by a security review on 2026-12-29, fixed with tests
+  (`test/app/own-requests.test.mjs`, `read.test.mjs`, `transport.test.mjs`).
 - Identity of what is saved is unchanged: the job keeps the address the page showed,
   and every request starts there again.
 - Not measured: a cross-origin redirect in the browser tests, because the test hosts

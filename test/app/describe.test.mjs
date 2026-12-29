@@ -155,3 +155,24 @@ test('a master on one host whose qualities are on another is described: each qua
   assert.deepEqual(info.estimate, { bytes: 1000000, low: 1000000, high: 1000000, from: 'probe' });
   assert.ok(asked.filter(([host]) => host === 'edge.example').length >= 2 && asked.filter(([host]) => host === 'edge.example').every(([, credentials]) => credentials === 'omit'), JSON.stringify(asked));
 });
+
+// Security review of 2026-12-29: parts were authorised as if the master had named them.
+test('a part is asked for under the playlist that named it: a quality on another host cannot have the session sent to the page\'s own origin', async () => {
+  const E = 'https://edge.example/tok/';
+  const files = { [B + 'master.m3u8']: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n${E}lo.m3u8\n`,
+    [E + 'lo.m3u8']: media([B + 'account/export.ts', E + '1.ts']), [B + 'account/export.ts']: 100000, [E + '1.ts']: 100000 };
+  const site = origin(files);
+  const asked = [];
+  const fetch = (url, init) => { asked.push([url, init.credentials]); return site.fetch(url, init); };
+  // The master is on the page's own origin, so it is read with the session.
+  const info = await describeOption({ fetch, option: option('master.m3u8', 'hls'), element, frameUrl: B + 'watch' });
+  assert.equal(info.unsupported ?? null, null);
+  assert.deepEqual(asked.filter(([url]) => url === B + 'master.m3u8').map(([, credentials]) => credentials).slice(0, 1), ['include']);
+  assert.deepEqual([...new Set(asked.filter(([url]) => url === B + 'account/export.ts').map(([, credentials]) => credentials))], ['omit'], 'named by the other host: never with the session');
+  // And a quality on the public web cannot point the extension at the local network.
+  const local = { [B + 'master.m3u8']: `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n${E}lo.m3u8\n`, [E + 'lo.m3u8']: media(['http://192.168.1.1/a.ts', 'http://192.168.1.1/b.ts']) };
+  const inner = origin(local);
+  const seen = [];
+  await describeOption({ fetch: (url, init) => { seen.push(url); return inner.fetch(url, init); }, option: option('master.m3u8', 'hls'), element, frameUrl: B + 'watch' });
+  assert.deepEqual(seen.filter((url) => url.includes('192.168')), []);
+});
